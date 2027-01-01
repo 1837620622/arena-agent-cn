@@ -1017,6 +1017,51 @@ def test_build_rejects_malformed_modules_and_declare():
         "error": "declare must be an object of name lists", "model_changed": False}
 
 
+def test_shape_text_default_font_is_yahei_for_cjk_and_arial_for_latin(monkeypatch, tmp_path):
+    made = []
+
+    class Shapes:
+        Count = 0
+
+        def CreateText(self, *args):
+            made.append(args)
+
+    model = SimpleNamespace(
+        FullName=str(tmp_path / "m.doe"),
+        ActiveView=SimpleNamespace(AutoConnect=True),
+        Modules=SimpleNamespace(Count=0),
+        Shapes=Shapes(),
+        Connections=SimpleNamespace(Count=0),
+        Save=lambda: None,
+        SaveAs=lambda _path: None,
+        Activate=lambda: None,
+    )
+    app = SimpleNamespace(Version=1400, Models=SimpleNamespace(Add=lambda: model))
+    monkeypatch.setattr(core, "reserved_clashes", lambda *_: [])
+    monkeypatch.setattr(core, "declare", lambda *a, **k: None)
+    spec = {
+        "save_as": str(tmp_path / "m.doe"),
+        "check": False,
+        "shapes": [
+            {"x": 0, "y": 0, "text": "患者到达"},
+            {"x": 0, "y": 400, "text": "Patient Arrival"},
+            {"x": 0, "y": 800, "text": "排队等待", "font": "SimHei"},
+            {"x": 0, "y": 1200, "text": "Queue status", "font": "Segoe UI"},
+        ],
+    }
+    result = core.build(app, spec)
+    assert result["ok"], result
+    # CreateText(x, y, text, font, height, angle, bold, italic, underline)
+    assert [(call[2], call[3]) for call in made] == [
+        ("患者到达", "Microsoft YaHei"),
+        ("Patient Arrival", "Arial"),
+        ("排队等待", "SimHei"),
+        ("Queue status", "Segoe UI"),
+    ]
+    assert core.has_cjk("患者，到达")
+    assert not core.has_cjk("Patient Arrival 01")
+
+
 def test_sqlite_same_second_runs_use_only_the_newest_run(tmp_path):
     db = tmp_path / "same-second.db"
     with sqlite3.connect(db) as con:

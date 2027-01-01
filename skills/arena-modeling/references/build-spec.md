@@ -78,7 +78,9 @@ the build edits that file in place. Alternate paths to the same file, including 
 
 - `shapes` writes flowchart text. `level` picks one type hierarchy for the whole drawing: `title` (700 model units),
   `section` (480, the default) and `note` (320); `height` overrides it, and `font`, `angle`, `italic`, `underline`,
-  `bold` are passed to Arena. Keep one font for the drawing (Arial or Segoe UI) and one level per kind of label.
+  `bold` are passed to Arena. When `font` is omitted, text containing CJK characters defaults to `Microsoft YaHei`
+  and pure Latin text defaults to `Arial`; an explicit `font` is used as given. Keep one level per kind of label, and
+  one font for the drawing (Microsoft YaHei for Chinese, Arial or Segoe UI for English).
 - `views` saves named views, which is what `list_named_views` reports and `screenshot_model` exports by name: give
   either `region` as `[x0, y0, x1, y1]` or `modules` (ids or Names) plus `margin` (default 600) and the bounds are
   computed from the real module shapes. Plan one view per business section, plus the animation and return path.

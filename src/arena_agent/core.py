@@ -80,6 +80,21 @@ LAYOUT = {"dx": 2600, "dy": 1800, "columns": 12, "origin": [0, 0]}
 DECLARE_STEP = (1500, 1100)
 DECLARE_COLUMNS = 6
 TEXT_LEVELS = {"title": 700, "section": 480, "note": 320}
+# shapes font defaults: Arial has no CJK glyphs and relies on Windows font linking, so text that contains CJK
+# characters defaults to Microsoft YaHei instead; pure Latin text keeps Arial; an explicit `font` always wins.
+DEFAULT_FONT = "Arial"
+DEFAULT_CJK_FONT = "Microsoft YaHei"
+CJK_RANGES = (
+    (0x2E80, 0x2EFF),    # CJK Radicals Supplement
+    (0x3000, 0x303F),    # CJK Symbols and Punctuation
+    (0x3040, 0x30FF),    # Hiragana and Katakana
+    (0x3400, 0x4DBF),    # CJK Unified Ideographs Extension A
+    (0x4E00, 0x9FFF),    # CJK Unified Ideographs
+    (0xAC00, 0xD7AF),    # Hangul Syllables
+    (0xF900, 0xFAFF),    # CJK Compatibility Ideographs
+    (0xFF00, 0xFFEF),    # Halfwidth and Fullwidth Forms
+    (0x20000, 0x2FA1F),  # CJK Unified Ideographs Extensions B-F and Compatibility Supplement
+)
 
 
 class ArenaError(Exception):
@@ -988,7 +1003,7 @@ def build(a, spec):
             # "level" keeps one type hierarchy across the drawing: title, section, note (or an explicit height)
             height = sh.get("height") or TEXT_LEVELS.get(sh.get("level", "section"), TEXT_LEVELS["section"])
             m.Shapes.CreateText(int(round(float(sh["x"]))), int(round(float(sh["y"]))), sh["text"],
-                                sh.get("font", "Arial"), int(round(float(height))),
+                                text_font(sh), int(round(float(height))),
                                 int(round(float(sh.get("angle", 0)))), bool(sh.get("bold", True)),
                                 bool(sh.get("italic", False)), bool(sh.get("underline", False)))
         except (pythoncom.com_error, KeyError, TypeError, ValueError) as e:
@@ -1008,6 +1023,19 @@ def build(a, spec):
     m.Save()
     return {"model": m.FullName, "modules_added": n_added, "connections": m.Connections.Count, "auto_created": auto,
             **report}
+
+
+def has_cjk(text):
+    """True when text contains CJK ideographs, kana, Hangul or CJK / fullwidth punctuation."""
+    return any(any(lo <= ord(ch) <= hi for lo, hi in CJK_RANGES) for ch in str(text))
+
+
+def text_font(shape):
+    """Font for a `shapes` entry: an explicit `font` is used as given; otherwise CJK text gets Microsoft YaHei,
+    pure Latin text keeps Arial."""
+    if shape.get("font") is not None:
+        return shape["font"]
+    return DEFAULT_CJK_FONT if has_cjk(shape.get("text", "")) else DEFAULT_FONT
 
 
 def delete_modules(m, names, report):
