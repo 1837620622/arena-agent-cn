@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1] - 2027-01-02
+
+### 修复
+
+- **`shapes` 中文文本默认字体**：`build_model` / `build` 写入含 CJK 字符的 `shapes.text` 且未指定 `font` 时，默认从 `Arial` 改为 `Microsoft YaHei`，不再依赖 Windows 字体链接；纯拉丁文本仍默认 `Arial`，显式 `font` 原样使用。`build-spec.md`、`delivery.md`、`README.md` 写明该默认规则。
+- 新增离线单测（mock Arena COM）覆盖中文、纯英文与显式字体三种情况；真实 Arena 14/16 中的中文字形未实机验证。
+
 ## [0.3.0] - 2027-01-01
 
 ### 新增

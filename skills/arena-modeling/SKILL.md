@@ -3,7 +3,7 @@ name: arena-modeling
 description: 在 Windows 上用 Rockwell Arena 14 或 16 建模、修改和验收可编辑的离散事件仿真 DOE。用于排队、生产、交通和物流流程的原生检查、批跑、方案比较、报表读取、布局导图及 Arena 14 二维动画采帧。
 license: MIT
 compatibility: "Windows + Rockwell Arena 14/16 (results CLI works cross-platform)"
-metadata: { version: "0.3.0" }
+metadata: { version: "0.3.1" }
 ---
 
 # Arena 离散事件仿真

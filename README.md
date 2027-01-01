@@ -86,7 +86,7 @@ arena-agent doctor
 脚本默认从 GitHub 的 `main` 安装。要固定到某个已发布版本，把 `ARENA_AGENT_SOURCE` 设为该版本的 GitHub 源码 ZIP 地址再运行（也支持本地仓库目录，供开发验证）。
 
 ```powershell
-$env:ARENA_AGENT_SOURCE = 'https://github.com/1837620622/arena-agent-cn/archive/refs/tags/v0.3.0.zip'
+$env:ARENA_AGENT_SOURCE = 'https://github.com/1837620622/arena-agent-cn/archive/refs/tags/v0.3.1.zip'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -UpdateOnly
 Remove-Item Env:ARENA_AGENT_SOURCE
 arena-agent --version
@@ -299,13 +299,12 @@ uv run pytest -m arena   # 需要 Windows、Arena 和有效许可
 
 `pytest` 默认运行离线测试，依赖 Windows COM 的端到端测试自动跳过。提交[问题](https://github.com/1837620622/arena-agent-cn/issues)时可附 Arena 版本、失败命令、精简模型与 `arena-agent doctor` 的相关输出。
 
-## v0.3.0 主要变化
+## v0.3.1 主要变化
 
-- 文本报表与模板参考文件不再按系统默认代码页解码：先 UTF-8，再 GB18030，再系统代码页，最后 UTF-8 替换字符；`results` / `reference` 新增 `--encoding`（MCP `encoding`），未知编码报错并以退出码 2 退出。
-- 导图与验收导出支持目标像素尺寸：`screenshot` / `validate` 新增 `--width`、`--height`、`--4k`（3840×2160）和 `--dpi`，MCP 对应 `width`、`height`、`preset: "4k"`、`dpi`；超出单张 1.2 亿像素或单边 30,000 像素上限时按上限降低，PNG 写入 dpi 元数据（默认 300）。
-- `t975` 近似式注释按实际误差更正；新增 GB18030 / UTF-8 中文报表、`--encoding`、模板参考解码、尺寸换算与 PNG dpi 的离线测试。
+- `shapes` 含 CJK 字符的文本未指定 `font` 时默认使用 `Microsoft YaHei`（此前固定 `Arial`，依赖 Windows 字体链接）；纯拉丁文本仍默认 `Arial`，显式 `font` 原样使用。
+- 新增中文、纯英文、显式字体三种情况的离线单测（mock Arena COM）；真实 Arena 14/16 中的中文字形仍需在 Windows 实机核对。
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [v0.3.0 版本说明](https://github.com/1837620622/arena-agent-cn/releases/tag/v0.3.0)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [v0.3.1 版本说明](https://github.com/1837620622/arena-agent-cn/releases/tag/v0.3.1)。
 
 ## 来源与许可
 
