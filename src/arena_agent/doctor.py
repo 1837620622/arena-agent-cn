@@ -55,7 +55,7 @@ def run(start_arena=True):
         checks.append(_check(f"client {client}", st["mcp"] and st["skill"] is not False, st,
                              f"Run: arena-agent install --client {client}"))
     if not install.detect():
-        checks.append(_check("AI clients", False, "no Claude Code, Claude Desktop or Codex configuration found",
+        checks.append(_check("AI clients", False, "no Claude Code, Claude Desktop, Codex or Cursor configuration found",
                              "Install an AI client, then run arena-agent install. For other MCP clients, register "
                              f"the command: {install.server_command()}"))
     checks.append(_check("on PATH", shutil.which("arena-agent") is not None, shutil.which("arena-agent") or "not found",

@@ -1,15 +1,17 @@
 # Arena Agent 中文版
 
-在 Windows 上通过 MCP 或命令行操作 Rockwell Arena。提供可编辑 `.doe` 建模、原生检查、批量仿真、方案比较、报表读取与 CSV 导出、命名视图导图和 Arena 14 二维动画定点截图。可用于 Codex、Claude Code 和支持 MCP 标准输入输出传输的其他客户端。
+在 Windows 上通过 MCP 或命令行操作 Rockwell Arena。提供可编辑 `.doe` 建模、原生检查、批量仿真、方案比较、报表读取与 CSV 导出、命名视图导图和 Arena 14 二维动画定点截图。可用于 Codex、Claude Code、Cursor 和支持 MCP 标准输入输出传输的其他客户端。
 
 [安装和更新](#安装和更新) · [运行自带示例](#示例和验收) · [方案对比](#方案对比) · [读取报表与导出 CSV](#读取报表与导出-csv) · [命令速查](#cli-与-mcp-命令速查) · [动画和排版](#二维动画及导图) · [排查与验证](#验证边界与常见问题)
 
-## v0.2.11 更新
+## v0.2.12 更新
 
-- Arena 14 清理已完成的运行后再验收或采帧，保留正在播放或暂停的运行。早时刻采帧先设断点，再开始播放。
-- CLI 和 MCP 支持按指标导出汇总或逐次 CSV。逐次表保留原生重复编号。任一方案缺少匹配数据时，指出对应方案并保留已有 CSV。
-- 命名视图支持模块 ID 和模块名称。运行设置遇到无效输入时取消写入，临时运行结束后核对参数恢复情况。
-- 中文技能可按任务读取配置、报表、排版、动画和交付复验指南。 [版本说明与下载](https://github.com/1837620622/arena-agent-cn/releases/tag/v0.2.11)
+- 跨平台可用：`core`、`worker`、`snapshot` 的 win32/winreg 导入和 `cli.com()` 的 pythoncom 导入在非 Windows 环境自动降级，Linux 上无需任何 win32 桩即可运行全部离线单测和报表命令；真正调用 Arena COM 时明确提示需要 Windows + Rockwell Arena。
+- SQLite 报表按最新一次运行（`RunOutput.ID`）隔离统计，同一秒内的两次运行不再混读；`clinic.db` 离线读取结果与原生 `.out` 汇总保持一致。
+- 安装器更新：Codex 技能安装到 `~/.agents/skills/arena-modeling`，`status` 兼容检测旧 `~/.codex/skills/`；新增 Cursor 支持（`~/.cursor/mcp.json` 与 `~/.cursor/skills/arena-modeling`）。
+- `.mcp.json` 固定到 `v0.2.12` 源码包；Claude Code 插件通过 `uvx` 启动，使用前需先安装 `uv`。
+- 技能与文档：`SKILL.md` frontmatter 补齐 license、compatibility、version，补写 `set_edition` 与 `--help` 说明；统一画布范围（±32,000 可见画布、自动排布收 ±28,500、显式坐标不裁剪且超界告警）；注明 `timeout` 仅适用于 Arena 14。
+- `build` 对 `modules`、`declare` 的畸形输入返回结构化错误；新增版本一致性单测，保证各处版本号和 `.mcp.json` 的 tag 同步。 [版本说明与下载](https://github.com/1837620622/arena-agent-cn/releases/tag/v0.2.12) · [CHANGELOG](CHANGELOG.md)
 
 ## 已实现的功能
 
@@ -49,6 +51,7 @@ arena-agent doctor
 ```powershell
 arena-agent install --client codex
 arena-agent install --client claude-code
+arena-agent install --client cursor
 ```
 
 已有客户端配置时可用 `-UpdateOnly` 更新运行包。安装器会在替换环境前检查进程，提示占用时先结束对应的 Arena MCP 会话或命令行任务。
@@ -62,16 +65,16 @@ arena-agent doctor
 
 脚本默认从 GitHub 的 `main` 安装。需固定到某个已发布版本时，把 `ARENA_AGENT_SOURCE` 设为该版本的 GitHub 源码 ZIP 地址再运行。此变量也支持本地仓库目录，适用于开发验证。 [已发布版本](https://github.com/1837620622/arena-agent-cn/releases)
 
-例如将已有后端固定到 `v0.2.11`。
+例如将已有后端固定到 `v0.2.12`。
 
 ```powershell
-$env:ARENA_AGENT_SOURCE = 'https://github.com/1837620622/arena-agent-cn/archive/refs/tags/v0.2.11.zip'
+$env:ARENA_AGENT_SOURCE = 'https://github.com/1837620622/arena-agent-cn/archive/refs/tags/v0.2.12.zip'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -UpdateOnly
 Remove-Item Env:ARENA_AGENT_SOURCE
 arena-agent --version
 ```
 
-Claude Code 插件入口是 `/plugin marketplace add 1837620622/arena-agent-cn`，添加后运行 `/plugin install arena-agent`。
+Claude Code 插件入口是 `/plugin marketplace add 1837620622/arena-agent-cn`，添加后运行 `/plugin install arena-agent`。插件通过 `uvx` 启动 MCP 服务，使用前需先安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
 
 ### CC Switch 安装技能
 
@@ -82,6 +85,8 @@ CC Switch 的 Skills 功能同步技能文件。Python 后端和 MCP 服务通�
 ### Codex 和其他 MCP 客户端
 
 安装完成后可运行 `arena-agent install --print` 查看本机实际启动命令和参数，用于登记支持 stdio 的客户端。接入后，新会话依次调用 `arena_status` 和 `arena_guide`。文件参数指向运行后端的 Windows 主机，优先使用绝对路径。一次完成一个原生 Arena 操作，批跑或动画任务完成后再开始下一项。
+
+Codex 的技能目录为 `~/.agents/skills/arena-modeling`，状态检测同时识别旧版 `~/.codex/skills/`。Cursor 的 MCP 配置写入 `~/.cursor/mcp.json`，技能安装到 `~/.cursor/skills/arena-modeling`。
 
 | 工作 | 工具调用顺序 |
 | --- | --- |
@@ -114,7 +119,7 @@ try {
 
 ### 批跑超时和场景回退
 
-Arena 14 的批跑默认等待 300 秒。长任务可以用 `arena-agent run bank.doe --reps 30 --timeout 900` 延长，`scenarios` 和 `validate` 同样支持 `--timeout`。MCP 的 `run_model`、`run_scenarios`、`validate_model` 使用 `timeout` 参数。时间以墙钟秒计，场景比较对每个场景单独计时。
+Arena 14 的批跑默认等待 300 秒。长任务可以用 `arena-agent run bank.doe --reps 30 --timeout 900` 延长，`scenarios` 和 `validate` 同样支持 `--timeout`。MCP 的 `run_model`、`run_scenarios`、`validate_model` 使用 `timeout` 参数。时间以墙钟秒计，场景比较对每个场景单独计时。`timeout` 仅适用于 Arena 14；Arena 16 使用原生同步批跑，传入 `timeout` 会报错。
 
 已有运行或暂停中的模型会保留原状态，批跑返回提示。场景参数先检查原值是否可读，临时改名和参数会在运行结束后恢复。运行设置先检查字段和单位，遇到 COM 写入失败会尝试恢复已写入的值。单独执行 `setup` 或 `set_run_setup` 时，若有错误会返回 `saved: false`。Arena 14 批跑等待超时会返回 `timed_out: true`、请求 Arena 结束该次运行，并避免把未完成报表当作本轮结果。该时限约束的是批跑轮询，Windows COM 调用本身和 Arena 的模态对话框由应用控制。Arena 16 保留原生同步批跑方式。
 
@@ -237,7 +242,7 @@ MCP 的同一操作接受下列参数。
 
 排版先在建模规格里定好，再靠导图核对，顺序比事后修图省事。
 
-- **位置**：没有写 `x`、`y` 的模块按连接图排布——跟着上游模块向右一列，分支上下居中，长链折行成带；`layout` 可调 `dx`、`dy`、`columns`、`origin`（缺省 2600 x 1800，12 列一带）。排布结果会整体收进 ±32,000 的视图范围，压缩时在 `warnings` 里说明；显式坐标优先，但仍受同一范围限制。数据模块（资源、变量、队列、实体等）不进流程图，与自动声明的属性、变量、队列、资源和实体类型一起按 6 列网格从 `declare_at` 排开，不会叠成一团，也不会夹在流程模块之间。
+- **位置**：没有写 `x`、`y` 的模块按连接图排布——跟着上游模块向右一列，分支上下居中，长链折行成带；`layout` 可调 `dx`、`dy`、`columns`、`origin`（缺省 2600 x 1800，12 列一带）。自动排布会平移或压缩到 ±28,500 以内（给模块框和标签留出余量，Arena 可见画布为 ±32,000），压缩时在 `warnings` 里说明；显式坐标不裁剪、不压缩，超出 ±32,000 时在 `layout_warnings` 里告警。数据模块（资源、变量、队列、实体等）不进流程图，与自动声明的属性、变量、队列、资源和实体类型一起按 6 列网格从 `declare_at` 排开，不会叠成一团，也不会夹在流程模块之间。
 - **字号层级**：`shapes` 的 `level` 提供三级：`title`（700 模型单位）、`section`（480，缺省）、`note`（320），`height` 可覆盖；`font`、`angle`、`italic`、`underline`、`bold` 直传 Arena。同一张图只用一种字体（Arial 或 Segoe UI）和一套层级，标题、区域名、注释不要混用字号。
 - **命名视图**：`views` 按业务区域保存视图，给 `modules` 就按真实模块边界加 `margin` 计算，给 `region` 就用给定矩形。导图按视图名导出，分区图与整图都能对上同一块区域。
 - **导图比例**取决于 Arena 当前视野、分块上限和图像尺寸上限。缺省区域覆盖流程图模块和附近 5,000 单位内的图形与文字，仅有声明时则覆盖数据模块。导图前把 Arena 缩放到所需清晰度，导图后检查返回的 `pixels_per_unit`。缺省比例在块数和单张 1.2 亿像素、边长 30,000 像素的上限内自动降档；显式指定 `pixels_per_unit` 时则严格照办，超出上限会直接报错。缩小用 LANCZOS，放大用 BICUBIC。
@@ -263,11 +268,11 @@ MCP 的同一操作接受下列参数。
 
 ```powershell
 uv sync --extra dev
-uv run pytest
-uv run pytest -m arena
+uv run pytest            # 离线单测：Windows 与 Linux 均可运行
+uv run pytest -m arena   # 需要 Windows、Arena 和有效许可
 ```
 
-第一组测试使用本地测试样本。原生测试需要 Windows、Arena 和有效许可。提交 [问题](https://github.com/1837620622/arena-agent-cn/issues) 时可附 Arena 版本、失败命令、精简模型与 `arena-agent doctor` 的相关输出。
+`pytest` 默认运行离线测试，依赖 Windows COM 的端到端测试会自动跳过。提交 [问题](https://github.com/1837620622/arena-agent-cn/issues) 时可附 Arena 版本、失败命令、精简模型与 `arena-agent doctor` 的相关输出。
 
 ## 来源与许可
 

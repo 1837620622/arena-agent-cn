@@ -6,7 +6,9 @@
 Claude Code: `claude mcp add --scope user` (or ~/.claude.json), skill in ~/.claude/skills/arena-modeling.
 Claude Desktop: %APPDATA%\\Claude\\claude_desktop_config.json (its chat has no skill folder; the server's
   arena_guide tool serves the same text).
-Codex: [mcp_servers.arena-agent] in ~/.codex/config.toml, skill in ~/.codex/skills/arena-modeling.
+Codex: [mcp_servers.arena-agent] in ~/.codex/config.toml, skill in ~/.agents/skills/arena-modeling
+  (status also recognises the older ~/.codex/skills/arena-modeling location).
+Cursor: mcpServers in ~/.cursor/mcp.json, skill in ~/.cursor/skills/arena-modeling.
 Any other MCP client: register the command printed by `arena-agent install --print`.
 """
 import json
@@ -22,7 +24,7 @@ from . import paths
 NAME = "arena-agent"
 SKILL = "arena-modeling"
 HOME = os.path.expanduser("~")
-CLIENTS = ("claude-code", "claude-desktop", "codex")
+CLIENTS = ("claude-code", "claude-desktop", "codex", "cursor")
 
 
 def server_command():
@@ -45,9 +47,14 @@ def desktop_config():
     return os.path.join(os.environ.get("APPDATA", HOME), "Claude", "claude_desktop_config.json")
 
 
+def cursor_config():
+    return os.path.join(HOME, ".cursor", "mcp.json")
+
+
 def skill_target(client):
     return {"claude-code": os.path.join(HOME, ".claude", "skills", SKILL),
-            "codex": os.path.join(codex_home(), "skills", SKILL)}.get(client)
+            "codex": os.path.join(HOME, ".agents", "skills", SKILL),
+            "cursor": os.path.join(HOME, ".cursor", "skills", SKILL)}.get(client)
 
 
 def detect():
@@ -58,6 +65,8 @@ def detect():
         found.append("claude-desktop")
     if shutil.which("codex") or os.path.isdir(codex_home()):
         found.append("codex")
+    if shutil.which("cursor") or os.path.isdir(os.path.join(HOME, ".cursor")):
+        found.append("cursor")
     return found
 
 
@@ -164,7 +173,17 @@ def _desktop_mcp(cmd, remove=False):
     return p
 
 
-MCP = {"claude-code": _claude_code_mcp, "claude-desktop": _desktop_mcp, "codex": _codex_mcp}
+def _cursor_mcp(cmd, remove=False):
+    p = cursor_config()
+    cfg = _load_json(p)
+    cfg.setdefault("mcpServers", {}).pop(NAME, None)
+    if not remove:
+        cfg["mcpServers"][NAME] = {"command": cmd[0], "args": cmd[1:]}
+    _save_json(p, cfg)
+    return p
+
+
+MCP = {"claude-code": _claude_code_mcp, "claude-desktop": _desktop_mcp, "codex": _codex_mcp, "cursor": _cursor_mcp}
 
 
 def install(clients=None):
@@ -207,7 +226,13 @@ def status(client):
                 mcp = bool(TOML_BLOCK.search(f.read()))
     elif client == "claude-desktop":
         mcp = NAME in _load_json(desktop_config()).get("mcpServers", {})
+    elif client == "cursor":
+        mcp = NAME in _load_json(cursor_config()).get("mcpServers", {})
     else:
         mcp = NAME in _load_json(os.path.join(HOME, ".claude.json")).get("mcpServers", {})
     dst = skill_target(client)
-    return {"mcp": mcp, "skill": os.path.exists(os.path.join(dst, "SKILL.md")) if dst else None}
+    skill = os.path.exists(os.path.join(dst, "SKILL.md")) if dst else None
+    if client == "codex" and not skill:
+        legacy = os.path.join(codex_home(), "skills", SKILL, "SKILL.md")
+        skill = os.path.exists(legacy)
+    return {"mcp": mcp, "skill": skill}

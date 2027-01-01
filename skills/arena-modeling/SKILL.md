@@ -1,17 +1,20 @@
 ---
 name: arena-modeling
 description: 在 Windows 上用 Rockwell Arena 14 或 16 建模、修改和验收可编辑的离散事件仿真 DOE。用于排队、生产、交通和物流流程的原生检查、批跑、方案比较、报表读取、布局导图及 Arena 14 二维动画采帧。
+license: MIT
+compatibility: "Windows + Rockwell Arena 14/16 (results CLI works cross-platform)"
+metadata: { version: "0.2.12" }
 ---
 
 # Arena 离散事件仿真
 
-通过 `arena-agent-cn` 的 MCP 或 `arena-agent` CLI 操作本机 Arena。安装、版本和 CC Switch 更新方式见[仓库说明](https://github.com/1837620622/arena-agent-cn#安装和更新)。
+通过 `arena-agent` MCP 服务（仓库 `arena-agent-cn`）或 `arena-agent` CLI 操作本机 Arena。安装、版本和 CC Switch 更新方式见[仓库说明](https://github.com/1837620622/arena-agent-cn#安装和更新)。
 
 ## 接入与版本
 
 - 建模、批跑、导图前先用 `arena_status` 或 `arena-agent info` 查看 COM 版本、兼容模式、许可和已打开的模型。连接失败可运行 `arena-agent doctor`。只读已有报表时直接用 `get_results` 或 `arena-agent results`，可离线完成。
 - Arena 14 批跑读取本轮 SIMAN `.out`，自动定点采帧在 Arena 14 路径上执行。Arena 16 批跑优先读取当轮 SQLite `.db`。只有本机实际运行过的版本和功能才能标为实机通过。模板字段以当前版本的 `module_operands`、`template_reference` 或现场读回为准。
-- 许可状态未知时，在模型规模或许可功能影响任务时再确认。遇到 `edition_limit_exceeded`，据实说明并在许可允许的范围内调整。CLI 或 MCP 的实际参数以 `--help` 或 `tools/list` 为准，技能和后端用同一修订版。
+- 许可状态未知时，在模型规模或许可功能影响任务时再确认；确认后可用 `set_edition`（CLI：`arena-agent edition limited|full|auto`）记录本机许可是否受限。遇到 `edition_limit_exceeded`，据实说明并在许可允许的范围内调整。CLI 实际参数以 `arena-agent --help` 为准，MCP 以 `tools/list` 为准，技能和后端用同一修订版。
 
 ## 建模与验收
 

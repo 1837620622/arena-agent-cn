@@ -7,7 +7,21 @@ through a single worker thread, in order. Two edits can then never run into the 
 import concurrent.futures
 import threading
 
-import pythoncom
+try:
+    import pythoncom
+except ImportError:  # pragma: no cover - non-Windows: calls fail in core.app() with a clear message
+
+    class _NoComError(Exception):
+        pass
+
+    class _NoPythoncom:
+        com_error = _NoComError
+
+        @staticmethod
+        def CoInitialize(*_args):
+            pass
+
+    pythoncom = _NoPythoncom()
 
 from . import core
 

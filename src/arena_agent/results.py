@@ -23,6 +23,60 @@ import tempfile
 
 VIEWS = (("DiscreteTimeStatsQuery", "Average", "tally"), ("ContinuousTimeStatsQuery", "Average", "time-persistent"),
          ("CounterStatsQuery", "RecordedValue", "counter"), ("OutputStatsQuery", "RecordedValue", "output"))
+# The report views expose only the run's date, so two runs finished in the same second are indistinguishable there.
+# These queries read the same joins straight from the base tables and isolate one RunOutput.ID.
+RUN_QUERIES = {
+    "DiscreteTimeStatsQuery": """
+        SELECT RunOutput.OutputCreationDate, Rep.ReplicationNumber, SourceProcess.Name, SourceDataType.Name,
+               SourceCategory.Name, Statistic.AvgObs
+        FROM RunOutput
+        JOIN Scenario ON Scenario.ID = RunOutput.ScenarioID
+        JOIN Rep ON Rep.RunOutputID = RunOutput.ID
+        JOIN Definition ON Definition.RunOutputID = RunOutput.ID
+        JOIN Statistic ON Statistic.DefinitionID = Definition.ID AND Statistic.ReplicationID = Rep.ID
+        JOIN SourceProcess ON SourceProcess.ID = Definition.SourceProcessID
+        JOIN SourceDataType ON SourceDataType.ID = Definition.SourceDataTypeID
+        JOIN SourceCategory ON SourceCategory.ID = Definition.SourceCategoryID
+        WHERE RunOutput.ID = ? AND Definition.DefinitionTypeID = 3 AND Rep.IsWarmingUp = 0
+        ORDER BY Rep.ReplicationNumber, SourceProcess.Name, SourceDataType.Name""",
+    "ContinuousTimeStatsQuery": """
+        SELECT RunOutput.OutputCreationDate, Rep.ReplicationNumber, SourceProcess.Name, SourceDataType.Name,
+               SourceCategory.Name, Statistic.AvgObs
+        FROM RunOutput
+        JOIN Scenario ON Scenario.ID = RunOutput.ScenarioID
+        JOIN Rep ON Rep.RunOutputID = RunOutput.ID
+        JOIN Definition ON Definition.RunOutputID = RunOutput.ID
+        JOIN Statistic ON Statistic.DefinitionID = Definition.ID AND Statistic.ReplicationID = Rep.ID
+        JOIN SourceProcess ON SourceProcess.ID = Definition.SourceProcessID
+        JOIN SourceDataType ON SourceDataType.ID = Definition.SourceDataTypeID
+        JOIN SourceCategory ON SourceCategory.ID = Definition.SourceCategoryID
+        WHERE RunOutput.ID = ? AND Definition.DefinitionTypeID IN (1, 2) AND Rep.IsWarmingUp = 0
+        ORDER BY Rep.ReplicationNumber, SourceProcess.Name, SourceDataType.Name""",
+    "CounterStatsQuery": """
+        SELECT RunOutput.OutputCreationDate, Rep.ReplicationNumber, Definition.Name, SourceDataType.Name,
+               SourceCategory.Name, [Count].Count
+        FROM RunOutput
+        JOIN Scenario ON Scenario.ID = RunOutput.ScenarioID
+        JOIN Rep ON Rep.RunOutputID = RunOutput.ID
+        JOIN Definition ON Definition.RunOutputID = RunOutput.ID
+        JOIN [Count] ON [Count].DefinitionID = Definition.ID AND [Count].ReplicationID = Rep.ID
+        JOIN SourceDataType ON SourceDataType.ID = Definition.SourceDataTypeID
+        JOIN SourceCategory ON SourceCategory.ID = Definition.SourceCategoryID
+        WHERE RunOutput.ID = ? AND Rep.IsWarmingUp = 0
+        ORDER BY Rep.ReplicationNumber, Definition.Name""",
+    "OutputStatsQuery": """
+        SELECT RunOutput.OutputCreationDate, Rep.ReplicationNumber, Definition.Name, SourceDataType.Name,
+               SourceCategory.Name, [Output].Value
+        FROM RunOutput
+        JOIN Scenario ON Scenario.ID = RunOutput.ScenarioID
+        JOIN Rep ON Rep.RunOutputID = RunOutput.ID
+        JOIN Definition ON Definition.RunOutputID = RunOutput.ID
+        JOIN [Output] ON [Output].DefinitionID = Definition.ID AND [Output].ReplicationID = Rep.ID
+        JOIN SourceDataType ON SourceDataType.ID = Definition.SourceDataTypeID
+        JOIN SourceCategory ON SourceCategory.ID = Definition.SourceCategoryID
+        WHERE RunOutput.ID = ? AND Rep.IsWarmingUp = 0
+        ORDER BY Rep.ReplicationNumber, Definition.Name""",
+}
 # t(0.975, df) for df = 1..30; beyond that the normal value is close enough
 T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
         2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
@@ -46,41 +100,77 @@ def summarize(values):
     return {"average": mean, "half_width": hw, "min": min(vals), "max": max(vals), "n": n}
 
 
+def _latest_run_id(con):
+    """The newest RunOutput.ID, or None when RunOutput has no ID column (view-only report fixtures)."""
+    try:
+        row = con.execute("SELECT ID FROM RunOutput ORDER BY ID DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError as exc:
+        if not str(exc).startswith(("no such table:", "no such column:")):
+            raise
+        return None
+    return None if row is None else row[0]
+
+
+def _rows_for_run(con, run_id):
+    """Rows of the four statistics for one RunOutput.ID, or None when none of the base tables are available."""
+    reports, failed = [], 0
+    for view, _col, k in VIEWS:
+        try:
+            rows = con.execute(RUN_QUERIES[view], (run_id,)).fetchall()
+        except sqlite3.OperationalError as exc:
+            if not str(exc).startswith(("no such table:", "no such column:")):
+                raise
+            failed += 1
+            continue
+        if rows:
+            reports.append((rows[0][0], k, rows))
+    return None if failed == len(VIEWS) else reports
+
+
 def read_db(path, per_replication=False):
     """{"Examination.Queue.Waiting Time": {"kind", "source", "average", "half_width", "min", "max", "n"}, ...}
     from the report database at path. Only the latest run in the database is used."""
     con = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        # 四类统计共用一次读事务和运行时间，避免读到另外一轮的旧数据。
+        # 四类统计共用一次读事务，只读取最新一次运行（RunOutput.ID），避免同一秒内的两轮运行混在一起。
         con.execute("BEGIN")
-        try:
-            latest = con.execute("SELECT MAX(OutputCreationDate) FROM RunOutput").fetchone()[0]
-        except sqlite3.OperationalError as exc:
-            if not str(exc).startswith(("no such table:", "no such column:")):
-                raise
-            latest = None
-
-        reports = []
-        for view, col, k in VIEWS:
-            query = (f'SELECT [Project RunDateTime], Replication, Name, Type, Source, [{col}] '
-                     f'FROM [{view}] WHERE [Project RunDateTime] = ')
+        reports = None
+        run_id = _latest_run_id(con)
+        if run_id is not None:
+            reports = _rows_for_run(con, run_id)
+        if reports is not None:
+            if not reports:
+                return {}
+            latest = reports[0][0]
+        else:
+            # View-only databases (or schemas without RunOutput.ID): fall back to the date carried by the views.
             try:
-                if latest is None:
-                    rows = con.execute(query + f'(SELECT MAX([Project RunDateTime]) FROM [{view}])').fetchall()
-                else:
-                    rows = con.execute(query + '?', (latest,)).fetchall()
+                latest = con.execute("SELECT MAX(OutputCreationDate) FROM RunOutput").fetchone()[0]
             except sqlite3.OperationalError as exc:
                 if not str(exc).startswith(("no such table:", "no such column:")):
                     raise
-                continue
-            if rows:
-                reports.append((rows[0][0], k, rows))
+                latest = None
+            reports = []
+            for view, col, k in VIEWS:
+                query = (f'SELECT [Project RunDateTime], Replication, Name, Type, Source, [{col}] '
+                         f'FROM [{view}] WHERE [Project RunDateTime] = ')
+                try:
+                    if latest is None:
+                        rows = con.execute(query + f'(SELECT MAX([Project RunDateTime]) FROM [{view}])').fetchall()
+                    else:
+                        rows = con.execute(query + '?', (latest,)).fetchall()
+                except sqlite3.OperationalError as exc:
+                    if not str(exc).startswith(("no such table:", "no such column:")):
+                        raise
+                    continue
+                if rows:
+                    reports.append((rows[0][0], k, rows))
 
-        if not reports:
-            return {}
-        if latest is None:
-            known = [when for when, _, _ in reports if when is not None]
-            latest = max(known) if known else None
+            if not reports:
+                return {}
+            if latest is None:
+                known = [when for when, _, _ in reports if when is not None]
+                latest = max(known) if known else None
 
         by_metric = {}
         for when, k, rows in reports:

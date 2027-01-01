@@ -3,7 +3,7 @@
 Exit codes: 0 success, 1 the result reports an error or ok: false, 2 a bad argument or usage.
 
   arena-agent doctor                            # is everything in place? (Arena, COM, edition, AI clients)
-  arena-agent install [--client NAME ...]       # register the MCP server and skill with Claude Code / Desktop / Codex
+  arena-agent install [--client NAME ...]       # register the MCP server and skill with Claude Code / Desktop / Codex / Cursor
   arena-agent uninstall [--client NAME ...]
   arena-agent mcp                               # MCP server on stdio (AI clients start this themselves)
   arena-agent edition limited|full|auto         # record whether this Arena is a size-limited edition
@@ -130,10 +130,14 @@ def num(s):
 
 
 def com(fn, *args, **kwargs):
-    import pythoncom
     from . import core
-    pythoncom.CoInitialize()
     try:
+        try:
+            import pythoncom
+        except ImportError:  # non-Windows: core.app() reports the clear "Windows + Rockwell Arena required" error
+            pythoncom = None
+        if pythoncom is not None:
+            pythoncom.CoInitialize()
         return fn(core.app(), *args, **kwargs)
     except core.ArenaError as e:
         return {"error": str(e)}

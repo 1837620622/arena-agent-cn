@@ -58,15 +58,18 @@ the build edits that file in place. Alternate paths to the same file, including 
 - `rows`, `cases`, `resources` write repeat groups: row i becomes `Operand(i)`. Always give rows 1..n in order (rows
   in between would get defaults). You can also address one row directly in `data`/`updates`: `"Value(3)": "7"`.
 - `id` is how connections refer to the module; connections can also name existing modules by their Name.
-- `x`, `y`: model units. Keep every module inside -32,000..32,000 (Arena's view coordinates are 16-bit; modules
-  outside can never be seen in the GUI). A spacing of ~2,000-2,500 between modules in a row reads well.
+- `x`, `y`: model units. Arena's visible flowchart canvas is -32,000..32,000 (view coordinates are 16-bit); modules
+  outside it cannot be reached in the GUI. Explicit coordinates are passed through as given (not clipped) and the
+  build reports them in `layout_warnings` when they fall outside. A spacing of ~2,000-2,500 between modules in a row
+  reads well.
 - A module with no `x`/`y` is placed from the connection graph: one column right of the module that feeds it,
   branches stacked and centred around the main row, long chains wrapped into bands. `layout` tunes it (`dx`, `dy`,
   `columns` per band, `origin`); the default 2600 x 1800 leaves room for labels and route lines. Extending a model
-  (`base`) puts the new band below the existing flowchart, or beside it when below would leave Arena's +-30,000 view.
-  A layout that would run past that view (a big model, or a column with many branches) is moved and compressed to fit,
-  and the build result says so in `warnings`; split such a model into named views instead of shrinking the spacing
-  further. Coordinates from the spec are rounded to whole model units, which is what Arena's COM methods take.
+  (`base`) puts the new band below the existing flowchart, or beside it when below would leave the canvas.
+  Automatic layout that would run past ±28,500 (leaving room for module boxes and labels inside the ±32,000 canvas;
+  a big model, or a column with many branches) is moved and compressed to fit, and the build result says so in
+  `warnings`; split such a model into named views instead of shrinking the spacing further. Coordinates from the
+  spec are rounded to whole model units, which is what Arena's COM methods take.
 - Data modules (Resource, Variable, Queue, Entity, Attribute, Expression, Statistic, Schedule ...) need no x/y.
   A data module listed in `modules` without x/y, and every name declared automatically, is placed in a 6-wide grid
   from `declare_at`: beside the flow, never stacked on one point and never inside the process drawing.

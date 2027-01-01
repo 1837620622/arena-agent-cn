@@ -13,12 +13,16 @@ import re
 import subprocess
 import tempfile
 import time
-import winreg
 
-import pythoncom
-import win32com.client as wc
-import win32api
-import winerror
+try:  # pywin32 exists on Windows only; offline helpers still import and run elsewhere.
+    import pythoncom
+    import win32api
+    import win32com.client as wc
+    import winerror
+    import winreg
+except ImportError:  # pragma: no cover - the non-Windows path
+    pythoncom = None
+    wc = win32api = winerror = winreg = None
 
 from . import edition
 from . import results as resultsmod
@@ -82,6 +86,40 @@ class ArenaError(Exception):
     pass
 
 
+WINDOWS_REQUIRED = "Windows + Rockwell Arena required"
+
+
+class _ComUnavailableError(Exception):
+    """Stand-in for pythoncom.com_error so offline except clauses stay valid without pywin32."""
+
+
+if pythoncom is None:  # pragma: no cover - the non-Windows path
+
+    class _PythoncomShim:
+        com_error = _ComUnavailableError
+        DISPATCH_PROPERTYPUT = 4
+
+        @staticmethod
+        def CoInitialize(*_args):
+            pass
+
+        @staticmethod
+        def CoUninitialize():
+            pass
+
+        @staticmethod
+        def PumpWaitingMessages():
+            raise ArenaError(WINDOWS_REQUIRED)
+
+    pythoncom = _PythoncomShim()
+
+
+def require_com():
+    """Fail with a clear message instead of AttributeError when Windows COM is unavailable."""
+    if wc is None or winerror is None or win32api is None or winreg is None:
+        raise ArenaError(WINDOWS_REQUIRED)
+
+
 @contextmanager
 def temporary_settings(model, **settings):
     previous = {key: getattr(model, key) for key in settings}
@@ -119,6 +157,8 @@ def arena_dir(a=None):
             return os.path.dirname(executable)
     if os.environ.get("ARENA_DIR"):
         return os.environ["ARENA_DIR"]
+    if winreg is None:
+        return None
     # Arena 14 registers a 32-bit COM server. Python may be using the other registry view.
     for view in (0, winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
         try:
@@ -167,6 +207,7 @@ def com_major_version(version):
 
 
 def app(visible=True):
+    require_com()
     try:
         a = wc.GetActiveObject("Arena.Application")
     except pythoncom.com_error as exc:
@@ -790,6 +831,11 @@ def build(a, spec):
             return {"error": f"cannot read the spec file {spec}: {type(e).__name__}: {e}", "model_changed": False}
     if not isinstance(spec, dict):
         return {"error": "build spec must be an object", "model_changed": False}
+    modules = spec.get("modules")
+    if modules is not None and (not isinstance(modules, list) or not all(isinstance(m, dict) for m in modules)):
+        return {"error": "modules must be a list of objects", "model_changed": False}
+    if spec.get("declare") is not None and not isinstance(spec["declare"], dict):
+        return {"error": "declare must be an object of name lists", "model_changed": False}
     report = {"errors": [], "warnings": [], "declared": []}
     declared = spec.get("declare") or {}
     for key in ("base", "save_as"):

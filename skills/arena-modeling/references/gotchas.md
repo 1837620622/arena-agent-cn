@@ -42,7 +42,8 @@ Background and evidence for each: `arena_guide("discoveries")`.
 12. **One model runs at a time.** A model left in run mode blocks `Go` on every other model for ~2 minutes and then
     returns without running. `run_model` closes completed runs left in run mode (`ended_first`). If a model is
     playing or paused, the tool returns its name and state without ending it. Arena 14 polls batch completion
-    with a 300-second default limit, configurable through `timeout` / `--timeout`. A timed-out call requests
+    with a 300-second default limit, configurable through `timeout` / `--timeout` (Arena 16 uses the native
+    synchronous batch). A timed-out call requests
     `End()` and returns no statistics for that batch. Validation and automated animation check for active runs and
     exit completed run mode before the next native Check or playback.
 13. **Simultaneous events are ordered by Arena's tie rules.** Two processes or entities scheduled at the same instant
@@ -67,11 +68,12 @@ Background and evidence for each: `arena_guide("discoveries")`.
     the native drawing window so taskbar, cursor overlays and other desktop panels do not enter the tiled image.
     The default region is the flowchart modules plus the text shapes within 5,000 units of them, so section titles are
     part of the image and a stray shape far away is ignored; a model that only declares names is exported from its
-    data modules. Without `pixels_per_unit` the scale is never below Arena's current zoom: a region that fits one pane
-    at that scale is one image, a bigger one is tiled up to `max_tiles` (64), and only a region too large even for
-    that many tiles is scaled down; `pixels_per_unit` forces an exact scale. For readable details, set `region` to the
-    section bounds and raise `max_tiles` rather than lowering the scale — and zoom Arena in before exporting, since
-    the export follows the zoom. Leave a margin around the outer modules and their connectors. Inspect tiled images at
+    data modules. Without `pixels_per_unit` the scale is Arena's current zoom, or the single-pane fit when that
+    is within 10% below it; a larger region is tiled up to `max_tiles` (64), and only a region too large even
+    for that many tiles is scaled down; `pixels_per_unit` forces an exact scale. For readable details, set
+    `region` to the section bounds and raise `max_tiles` rather than lowering the scale — and zoom Arena in
+    before exporting, since the export follows the zoom. Leave a margin around the outer modules and their
+    connectors. Inspect tiled images at
     100% for broken lines at the joins and for labels that Arena wraps against a module border. Shorten a crowded
     label if its full text will not fit, then check any references and rerun the model.
 21. Arena's report database is `<model>.db` (SQLite in Arena 16+), the text report `<model>.out`, errors `<model>.err`

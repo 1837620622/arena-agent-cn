@@ -3,8 +3,10 @@ import csv
 import json
 import math
 import os
+import re
 from shutil import copyfile
 import sqlite3
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -244,7 +246,6 @@ def test_plan_layout_survives_a_bad_layout_block():
 
 
 def test_mirrored_view_is_ordered_and_turned_back():
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
     from PIL import Image
 
@@ -287,7 +288,6 @@ def test_animation_frame_keeps_existing_run_active():
 
 
 def test_screenshot_defaults_to_the_native_screen_scale():
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
 
     view = SimpleNamespace(Left=0, Top=0, Right=10000, Bottom=5000)
@@ -296,7 +296,6 @@ def test_screenshot_defaults_to_the_native_screen_scale():
 
 
 def test_export_region_includes_near_titles_and_ignores_stray_shapes():
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
 
     def box(left, top, right, bottom):
@@ -311,7 +310,6 @@ def test_export_region_includes_near_titles_and_ignores_stray_shapes():
 
 
 def test_export_region_falls_back_to_data_modules():
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
 
     resource = SimpleNamespace(Definition=SimpleNamespace(DataModule=True),
@@ -634,7 +632,6 @@ def test_drop_empty():
 
 
 def test_animation_frames_validate_before_touching_arena():
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
 
     with pytest.raises(core.ArenaError, match="greater than zero"):
@@ -891,7 +888,6 @@ def test_examples_are_valid_specs():
 
 @pytest.mark.parametrize("second_zoom_works", [True, False])
 def test_screenshot_retries_misplaced_arena14_viewport(monkeypatch, second_zoom_works):
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
 
     class View:
@@ -915,7 +911,6 @@ def test_screenshot_retries_misplaced_arena14_viewport(monkeypatch, second_zoom_
 
 
 def test_screenshot_uses_only_the_arena_pane_and_crops_its_border(monkeypatch):
-    pytest.importorskip("win32gui")
     from arena_agent import snapshot
     from PIL import Image
 
@@ -928,7 +923,9 @@ def test_screenshot_uses_only_the_arena_pane_and_crops_its_border(monkeypatch):
         return captured
 
     monkeypatch.setattr(snapshot.ImageGrab, "grab", grab)
-    monkeypatch.setattr(snapshot.win32gui, "GetWindowRect", lambda pane: (100, 200, 134, 224))
+    win32 = SimpleNamespace(GetWindowRect=lambda pane: (100, 200, 134, 224), RedrawWindow=lambda *args: None)
+    monkeypatch.setattr(snapshot, "win32gui", win32)
+    monkeypatch.setattr(snapshot, "win32con", SimpleNamespace(RDW_INVALIDATE=0x800, RDW_UPDATENOW=0x100))
     rendered = snapshot._capture_pane(17, (102, 202, 132, 222))
     assert handles == [17]
     assert rendered.size == (30, 20) and rendered.getextrema() == ((255, 255),) * 3
@@ -936,9 +933,119 @@ def test_screenshot_uses_only_the_arena_pane_and_crops_its_border(monkeypatch):
     responses = iter((black, captured))
     redraws = []
     monkeypatch.setattr(snapshot.ImageGrab, "grab", lambda **kwargs: next(responses))
-    monkeypatch.setattr(snapshot.win32gui, "RedrawWindow", lambda handle, *args: redraws.append(handle))
+    win32.RedrawWindow = lambda handle, *args: redraws.append(handle)
     assert snapshot._capture_pane(17, (102, 202, 132, 222)).getbbox() is not None
     assert redraws == [17]
     monkeypatch.setattr(snapshot.ImageGrab, "grab", lambda **kwargs: black)
     with pytest.raises(core.ArenaError, match="black capture"):
         snapshot._capture_pane(17, (102, 202, 132, 222))
+
+
+def test_com_calls_explain_that_windows_and_arena_are_required(monkeypatch):
+    monkeypatch.setattr(core, "wc", None)
+    with pytest.raises(core.ArenaError, match="Windows \\+ Rockwell Arena required"):
+        core.app()
+
+
+def test_cli_reports_missing_windows_com_as_json(monkeypatch, capsys):
+    monkeypatch.setattr(core, "wc", None)
+    assert cli.main(["info"]) == 1
+    assert "Windows + Rockwell Arena required" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_build_rejects_malformed_modules_and_declare():
+    assert core.build(None, {"save_as": "x.doe", "modules": "Create"}) == {
+        "error": "modules must be a list of objects", "model_changed": False}
+    assert core.build(None, {"save_as": "x.doe", "modules": [{"type": "Create"}, "bad"]}) == {
+        "error": "modules must be a list of objects", "model_changed": False}
+    assert core.build(None, {"save_as": "x.doe", "modules": [], "declare": ["Attr"]}) == {
+        "error": "declare must be an object of name lists", "model_changed": False}
+
+
+def test_sqlite_same_second_runs_use_only_the_newest_run(tmp_path):
+    db = tmp_path / "same-second.db"
+    with sqlite3.connect(db) as con:
+        con.executescript("""
+            CREATE TABLE Project (ID INTEGER PRIMARY KEY, Name TEXT);
+            CREATE TABLE Scenario (ID INTEGER PRIMARY KEY, ProjectID INTEGER, Name TEXT);
+            CREATE TABLE RunOutput (ID INTEGER PRIMARY KEY, ScenarioID INTEGER, OutputCreationDate TEXT);
+            CREATE TABLE Rep (ID INTEGER PRIMARY KEY, RunOutputID INTEGER, ReplicationNumber INTEGER, IsWarmingUp INTEGER);
+            CREATE TABLE DefinitionType (ID INTEGER PRIMARY KEY, Name TEXT);
+            CREATE TABLE SourceProcess (ID INTEGER PRIMARY KEY, Name TEXT);
+            CREATE TABLE SourceDataType (ID INTEGER PRIMARY KEY, Name TEXT);
+            CREATE TABLE SourceCategory (ID INTEGER PRIMARY KEY, Name TEXT);
+            CREATE TABLE Definition (ID INTEGER PRIMARY KEY, Name TEXT, RunOutputID INTEGER, SourceProcessID INTEGER,
+                                     SourceDataTypeID INTEGER, SourceCategoryID INTEGER, DefinitionTypeID INTEGER);
+            CREATE TABLE Statistic (ID INTEGER PRIMARY KEY, ReplicationID INTEGER, DefinitionID INTEGER, AvgObs REAL);
+            CREATE TABLE [Count] (ID INTEGER PRIMARY KEY, ReplicationID INTEGER, DefinitionID INTEGER, Count INTEGER);
+            CREATE TABLE [Output] (ID INTEGER PRIMARY KEY, ReplicationID INTEGER, DefinitionID INTEGER, Value REAL);
+
+            INSERT INTO Project VALUES (1, 'Clinic');
+            INSERT INTO Scenario VALUES (1, 1, 'Base');
+            INSERT INTO SourceProcess VALUES (1, 'Exam.Queue');
+            INSERT INTO SourceDataType VALUES (1, 'Waiting Time');
+            INSERT INTO SourceCategory VALUES (1, 'User');
+            INSERT INTO DefinitionType VALUES (3, 'TALLY'), (6, 'OUTPUT');
+            -- Two runs finished in the same second: IDs 1 and 2 share OutputCreationDate.
+            INSERT INTO RunOutput VALUES
+                (1, 1, '2026-11-19 10:00:00'),
+                (2, 1, '2026-11-19 10:00:00');
+            INSERT INTO Rep VALUES (1, 1, 1, 0), (2, 1, 2, 0), (3, 2, 1, 0);
+            INSERT INTO Definition VALUES
+                (1, 'Wait', 1, 1, 1, 1, 3), (2, 'Wait', 2, 1, 1, 1, 3),
+                (3, 'Done', 1, NULL, 1, 1, 6), (4, 'Done', 2, NULL, 1, 1, 6);
+            INSERT INTO Statistic VALUES
+                (1, 1, 1, 5.0), (2, 2, 1, 7.0), (3, 3, 2, 9.0);
+            INSERT INTO [Output] VALUES
+                (1, 1, 3, 10.0), (2, 2, 3, 12.0), (3, 3, 4, 20.0);
+        """)
+    res = results.read_db(str(db), per_replication=True)
+    assert res["Exam.Queue.Waiting Time"]["replications"] == [9]
+    assert res["Exam.Queue.Waiting Time"]["replication_ids"] == [1]
+    assert res["Done"]["replications"] == [20]
+    assert res["Done"]["replication_ids"] == [1]
+
+
+def test_installer_uses_agents_dir_for_codex_and_supports_cursor(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(install, "HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setattr(install.shutil, "which", lambda _name: None)
+    result = install.install(["codex", "cursor"])
+    codex, cursor = result["installed"]
+    assert codex["skill"] == str(home / ".agents" / "skills" / "arena-modeling")
+    assert (home / ".agents" / "skills" / "arena-modeling" / "SKILL.md").exists()
+    assert install.status("codex") == {"mcp": True, "skill": True}
+    assert cursor["skill"] == str(home / ".cursor" / "skills" / "arena-modeling")
+    cfg = json.loads((home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+    assert cfg["mcpServers"]["arena-agent"] == {"command": sys.executable, "args": ["-m", "arena_agent", "mcp"]}
+    assert install.status("cursor") == {"mcp": True, "skill": True}
+
+
+def test_codex_status_keeps_detecting_the_legacy_skill_folder(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(install, "HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    legacy = home / ".codex" / "skills" / "arena-modeling"
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_text("old", encoding="utf-8")
+    assert install.skill_target("codex") == str(home / ".agents" / "skills" / "arena-modeling")
+    assert install.status("codex")["skill"] is True
+
+
+def test_release_version_is_consistent_across_metadata():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def read(rel):
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            return f.read()
+
+    version = re.search(r'^version\s*=\s*"([^"]+)"', read("pyproject.toml"), re.M).group(1)
+    assert f'__version__ = "{version}"' in read("src/arena_agent/__init__.py")
+    assert json.loads(read(".claude-plugin/plugin.json"))["version"] == version
+    skill = read("skills/arena-modeling/SKILL.md")
+    assert re.search(r'metadata:\s*\{\s*version:\s*"([^"]+)"\s*\}', skill).group(1) == version
+    mcp = json.loads(read(".mcp.json"))
+    urls = mcp["mcpServers"]["arena-agent"]["args"]
+    assert any(f"/archive/refs/tags/v{version}.zip" in arg for arg in urls), urls
+    assert f"## [{version}]" in read("CHANGELOG.md")

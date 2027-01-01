@@ -1,10 +1,11 @@
 {
   "name": "arena-agent",
+  "description": "Rockwell Arena 离散事件仿真建模、批跑、验收与导图的 MCP 服务和技能",
   "owner": {"name": "传康Kk"},
   "plugins": [
     {
       "name": "arena-agent",
-      "source": "./",
+      "source": ".",
       "description": "Rockwell Arena 离散事件仿真建模、运行、验收和导图"
     }
   ]

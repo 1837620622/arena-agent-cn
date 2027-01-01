@@ -10,13 +10,39 @@ import math
 import os
 import time
 
-import pythoncom
-import win32con
-import win32gui
+try:  # Windows + pywin32; pure helpers still import on any platform for offline tests.
+    import pythoncom
+    import win32con
+    import win32gui
+except ImportError:  # pragma: no cover - non-Windows
+    pythoncom = None
+    win32con = win32gui = None
 from PIL import Image, ImageGrab
 
-from .core import (ARENA_14, ArenaError, com_major_version, end_other_runs, named_view_regions, open_model, safe,
-                   temporary_settings)
+from .core import (ARENA_14, WINDOWS_REQUIRED, ArenaError, com_major_version, end_other_runs, named_view_regions,
+                   open_model, safe, temporary_settings)
+
+
+class _SnapshotComError(Exception):
+    pass
+
+
+if pythoncom is None:  # pragma: no cover - non-Windows
+
+    class _SnapshotPythoncom:
+        com_error = _SnapshotComError
+
+        @staticmethod
+        def PumpWaitingMessages():
+            raise ArenaError(WINDOWS_REQUIRED)
+
+    pythoncom = _SnapshotPythoncom()
+
+
+def _require_windows():
+    if win32gui is None or win32con is None:
+        raise ArenaError(WINDOWS_REQUIRED)
+
 
 VIEW_SETTINGS = {"SplitScreen": True, "SplitScreenPercent": 99, "Grid": False, "ShowRulers": False,
                  "ShowGuides": False, "ShowPageBreaks": False}
@@ -243,6 +269,7 @@ def snapshot(a, model, out_path, region=None, ppu=None, max_tiles=64, *, view_na
     ppu: screen pixels per model unit. Default: never below Arena's current zoom — a region that fits one pane at
     that scale is one image, a larger one is tiled up to max_tiles, and only a region too big even for that many
     tiles is exported at a lower resolution."""
+    _require_windows()
     if view_name is not None and region is not None:
         raise ArenaError("choose view_name or region")
     out_path = os.path.abspath(out_path)
@@ -415,6 +442,7 @@ def capture_animation_frame(a, model, out_path, view_name, simulation_time, *, s
 
     _dpi_aware()
     m = open_model(a, model)
+    _require_windows()
     views = m.NamedViews
     named = next((views.Item(i) for i in range(1, views.Count + 1) if views.Item(i).Name == view_name), None)
     if named is None:

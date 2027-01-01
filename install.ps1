@@ -3,12 +3,12 @@
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
 #
 # Installs uv (if missing), then arena-agent with its own private Python (your Python, if any, is not touched),
-# registers the MCP server and the arena-modeling skill with Claude Code, Claude Desktop and Codex (whichever are
+# registers the MCP server and the arena-modeling skill with Claude Code, Claude Desktop, Codex and Cursor (whichever are
 # installed), and runs a health check. Run it again to update.
 #
 # Options (environment variables, set before running):
 #   ARENA_AGENT_SOURCE   what to install (default: the latest code on GitHub; a local folder works for development)
-#   ARENA_AGENT_CLIENTS  space-separated clients to register (default: all found): claude-code claude-desktop codex
+#   ARENA_AGENT_CLIENTS  space-separated clients to register (default: all found): claude-code claude-desktop codex cursor
 
 param([switch]$UpdateOnly)
 
@@ -83,7 +83,7 @@ if ($LASTEXITCODE -ne 0) { throw 'arena-agent could not register itself with you
 Say 'Checking Arena (this starts Arena once; allow up to a minute)'
 & $exe doctor
 if ($LASTEXITCODE -eq 0) {
-    Say 'Done. Start a new Claude / Codex session and ask it to model something in Arena.'
+    Say 'Done. Start a new Claude / Codex / Cursor session and ask it to model something in Arena.'
 } else {
     Write-Host ''
     Write-Host 'arena-agent is installed, but some checks failed: follow the "fix" lines above, then run: arena-agent doctor' -ForegroundColor Yellow

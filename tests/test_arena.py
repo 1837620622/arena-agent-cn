@@ -7,6 +7,8 @@ from shutil import copyfile
 import time
 
 import pytest
+
+pytest.importorskip("pythoncom")  # end-to-end suite needs Windows COM and a local Arena installation
 from PIL import Image
 
 from arena_agent import core, paths, validation, worker
