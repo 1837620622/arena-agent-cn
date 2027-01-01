@@ -1,5 +1,15 @@
 # Changelog
 
+## [未发布]
+
+### 变更
+
+- 新增 GitHub Actions CI（`.github/workflows/ci.yml`）：`windows-latest` 跑 Python 3.10–3.14，`ubuntu-latest` 跑 Python 3.12；每个组合依次做可编辑安装、`compileall`、离线 `pytest`、CLI 冒烟（`--version`、`install --print`、用 `tests/data/clinic.db`/`clinic.out` 导出 CSV 并校验行数与列）、`uv build` 产物成员检查；Windows 上额外验证真 pywin32 导入以及 `core`、`worker`、`snapshot`、`server` 等模块在真 Windows 下原样导入。runner 上没有 Rockwell Arena，COM 实操（建模、仿真、导图、动画）不在 CI 覆盖范围。
+
+### 测试
+
+- 新增 MCP stdio 握手测试：启动 `python -m arena_agent mcp`，发一条 `initialize`，校验返回的 `protocolVersion`、`serverInfo` 与 `tools` 能力。
+
 ## [0.2.12] - 2027-01-01
 
 ### 修复

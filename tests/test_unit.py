@@ -6,6 +6,7 @@ import os
 import re
 from shutil import copyfile
 import sqlite3
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -1031,6 +1032,21 @@ def test_codex_status_keeps_detecting_the_legacy_skill_folder(tmp_path, monkeypa
     (legacy / "SKILL.md").write_text("old", encoding="utf-8")
     assert install.skill_target("codex") == str(home / ".agents" / "skills" / "arena-modeling")
     assert install.status("codex")["skill"] is True
+
+
+def test_mcp_stdio_initialize_handshake():
+    request = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "clientInfo": {"name": "pytest", "version": "0"}}}
+    proc = subprocess.run([sys.executable, "-m", "arena_agent", "mcp"], input=json.dumps(request) + "\n",
+                          capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          env=dict(os.environ, PYTHONUTF8="1"))
+    assert proc.returncode == 0, proc.stderr
+    reply = json.loads(proc.stdout.splitlines()[0])["result"]
+    assert reply["protocolVersion"] == "2025-06-18"
+    assert reply["serverInfo"]["name"] == "arena-agent"
+    assert reply["serverInfo"]["version"]
+    assert "tools" in reply["capabilities"]
 
 
 def test_release_version_is_consistent_across_metadata():
