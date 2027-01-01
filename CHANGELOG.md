@@ -2,6 +2,11 @@
 
 ## [未发布]
 
+### 修复
+
+- **文本报表编码**：`results` / `get_results` 读取 `.out` 报表、`reference` / `template_reference` 读取 Arena 模板文本时不再按系统默认代码页解码。现在先按 UTF-8 严格解码，失败后按 GB18030（中文 Windows 上 Arena 写出的 ANSI 码页），仍未通过时用系统代码页，最后回退为 UTF-8 替换字符；新增 `--encoding`（MCP `encoding`）指定代码页，未知编码报错并返回退出码 2。中文 Windows 上生成的 GBK 报表在 Linux / macOS 上读取时统计名称不再乱码。
+- `results.py` 的 `t975` 注释按实际误差更正：`df > 30` 的近似式在 `df = 31` 误差约 0.0021（2.0374 对精确值 2.0395），`df >= 41` 时误差低于 0.001，公式本身未改。
+
 ### 变更
 
 - 新增 GitHub Actions CI（`.github/workflows/ci.yml`）：`windows-latest` 跑 Python 3.10–3.14，`ubuntu-latest` 跑 Python 3.12；每个组合依次做可编辑安装、`compileall`、离线 `pytest`、CLI 冒烟（`--version`、`install --print`、用 `tests/data/clinic.db`/`clinic.out` 导出 CSV 并校验行数与列）、`uv build` 产物成员检查；Windows 上额外验证真 pywin32 导入以及 `core`、`worker`、`snapshot`、`server` 等模块在真 Windows 下原样导入。runner 上没有 Rockwell Arena，COM 实操（建模、仿真、导图、动画）不在 CI 覆盖范围。
@@ -9,6 +14,7 @@
 ### 测试
 
 - 新增 MCP stdio 握手测试：启动 `python -m arena_agent mcp`，发一条 `initialize`，校验返回的 `protocolVersion`、`serverInfo` 与 `tools` 能力。
+- 新增 GB18030 与 UTF-8 两份中文统计名 `.out` 报表的解析测试、`--encoding` 参数与未知编码退出码测试、许可证行与模板参考 / 保留字文件的中文解码测试。
 
 ## [0.2.12] - 2027-01-01
 

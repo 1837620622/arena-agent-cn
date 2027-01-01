@@ -473,6 +473,58 @@ def test_text_only_run_requires_current_siman_statistics(tmp_path):
     assert results.read(model, since=900, text_only=True)["source"] is None
 
 
+def _localized_report(tmp_path, encoding):
+    # same report as clinic.out, with Chinese statistic names written in the given code page
+    txt = open(os.path.join(DATA, "clinic.out"), encoding="utf-8").read()
+    txt = txt.replace("Examination.Queue.WaitingTime", "门诊.排队.等待时间").replace("Patient.WaitTime", "患者.等候时间")
+    path = tmp_path / f"clinic_{encoding}.out"
+    path.write_bytes(txt.encode(encoding))
+    return path
+
+
+@pytest.mark.parametrize("encoding", ["gb18030", "utf-8"])
+def test_text_report_reads_chinese_names_in_utf8_and_gb18030(tmp_path, encoding):
+    path = _localized_report(tmp_path, encoding)
+    res = results.read(str(path), per_replication=True)
+    assert res["source"] == str(path)
+    wait = res["statistics"]["门诊.排队.等待时间"]
+    assert wait["average"] == pytest.approx(11.38379)
+    assert wait["replications"][0] == pytest.approx(5.9228)
+    assert "患者.等候时间" in res["statistics"]
+    assert "Examination.Queue.WaitingTime" not in res["statistics"]
+
+
+def test_text_report_encoding_option_and_license_line(tmp_path, capsys):
+    path = _localized_report(tmp_path, "gb18030")
+    assert cli.main(["results", str(path), "--encoding", "gb18030"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] and "门诊.排队.等待时间" in payload["statistics"]
+    assert cli.main(["results", str(path), "--encoding", "no-such-codec"]) == 2
+    assert "unknown encoding" in json.loads(capsys.readouterr().out)["error"]
+    assert cli.main(["results", str(path), "--encoding"]) == 2  # a flag without its value
+    license_model = tmp_path / "licensed.doe"
+    license_model.with_suffix(".out").write_bytes("报告 - License: 学生版\n".encode("gb18030"))
+    assert results.report_license(str(license_model)) == "学生版"
+
+
+def test_template_reference_and_reserved_words_read_localized_files(tmp_path, monkeypatch, capsys):
+    arena = tmp_path / "Arena"
+    arena.mkdir()
+    (arena / "BasicProcess.txt").write_bytes(
+        "Module: Process\n  类型: 标准\n  动作: 延迟\nModule: Decide\n  类型: 决策\n".encode("gb18030"))
+    (arena / "Blocks.txt").write_bytes("Module: Assign\nModule: 中文块\n".encode("gb18030"))
+    monkeypatch.setenv("ARENA_DIR", str(arena))
+    res = core.template_reference("Process", "BasicProcess")
+    assert res["text"].startswith("Module: Process") and "类型: 标准" in res["text"]
+    assert "决策" not in res["text"]
+    assert core._read_reserved_words(str(arena)) == {"assign", "中文块"}
+    assert cli.main(["reference", "Process", "--panel", "BasicProcess"]) == 0
+    assert "类型: 标准" in capsys.readouterr().out
+    assert cli.main(["reference", "Process", "--panel", "BasicProcess", "--encoding", "no-such-codec"]) == 2
+    assert "unknown encoding" in json.loads(capsys.readouterr().out)["error"]
+    assert core.template_reference("Process", "BasicProcess", "gb18030")["text"].startswith("Module: Process")
+
+
 def test_text_report_accepts_lowercase_exponent_and_correlation_flag():
     txt = "TALLY VARIABLES\nIdentifier  Average  Half Width  Minimum  Maximum\nWait  -1.2e-03  (Corr)  -.02  +.1\n"
     row = results.parse_out(txt)["Wait"]
@@ -649,6 +701,8 @@ def test_summarize_and_t():
     assert s["half_width"] == pytest.approx(3.182 * math.sqrt(5 / 3) / 2)
     assert results.summarize([5.0])["half_width"] is None
     assert results.t975(100) == pytest.approx(1.984, abs=0.003)
+    assert results.t975(31) == pytest.approx(2.03742, abs=1e-5)  # exact 2.03951: the approximation stays within 0.0021
+    assert 2.03951 - results.t975(31) < 0.0021
 
 
 @pytest.fixture

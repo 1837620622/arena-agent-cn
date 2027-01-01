@@ -5,6 +5,7 @@
 - `run_model` 完成后检查 `ok`、`errors`、`replications`、`end_time` 和 `results_source`。Arena 14 批跑读本轮 SIMAN `.out`，Arena 16 优先读本轮原生 SQLite `.db`。遇到 `timed_out`、`edition_limit_exceeded` 或意外提前停止，先定位原因并重新取得完整运行结果。
 - `get_results` 可离线读取报表。传 DOE 路径时，根据更新时间选择最近可读的同名报表。已知来源时直接传 `.out` 或 `.db`，再核对返回的 `source` 和 `ok`。同一个 DOE 连续运行会更新旁边的原生文件，比较旧结果时应保留各自的报表或导出表。
 - `measures=["Waiting", "Utilization"]` 按统计名片段筛选，忽略大小写。找不到要求的统计时，先取全部名称检查模型是否记录该指标以及名称是否相符。
+- 文本报表（`.out`）和模板参考文件没有编码声明：先按 UTF-8 严格解码，不合法时改用 GB18030（中文 Windows 上 Arena 写出的 ANSI 码页），再退回系统代码页。其它编码用 `--encoding` / MCP 的 `encoding` 指定，未知编码报错；`.db` 由 SQLite 按 UTF-8 读取。
 
 ## 读懂统计口径
 

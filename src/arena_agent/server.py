@@ -79,12 +79,13 @@ def module_operands(module_type: str, panel: str = "BasicProcess") -> dict:
 
 
 @mcp.tool()
-def template_reference(module_type: str, panel: str | None = None) -> dict:
+def template_reference(module_type: str, panel: str | None = None, encoding: str | None = None) -> dict:
     """Arena's own reference text for one module type, from the template .txt files in the Arena folder: every operand
     including hidden exit/entry points, which operands repeat, and the choice labels. Read it before guessing
-    operand names for a module you have not used yet."""
+    operand names for a module you have not used yet. encoding forces the file code page (default: UTF-8, then
+    GB18030)."""
     try:
-        return core.template_reference(module_type, panel)
+        return core.template_reference(module_type, panel, encoding)
     except core.ArenaError as e:
         return {"error": str(e)}
 
@@ -181,12 +182,15 @@ def run_scenarios(model: str, scenarios: list[dict[str, Any]], replications: int
 
 @mcp.tool()
 def get_results(model: str, per_replication: bool = False, include_empty: bool = False,
-                measures: list[str] | None = None, csv_path: str | None = None) -> dict:
+                measures: list[str] | None = None, csv_path: str | None = None,
+                encoding: str | None = None) -> dict:
     """Read statistics offline. Pass a DOE to select the newest readable companion report, or a .db or .out path
     to use that exact report. per_replication adds native replication IDs and values. Set csv_path to write a
-    summary or replication CSV, and measures to filter by case-insensitive statistic name fragments."""
+    summary or replication CSV, and measures to filter by case-insensitive statistic name fragments. A text
+    report is decoded as UTF-8, then GB18030 (Arena on a Chinese Windows); encoding forces one code page."""
     try:
-        return results.last_results(model, per_replication, include_empty, measures=measures, csv_path=csv_path)
+        return results.last_results(model, per_replication, include_empty, measures=measures, csv_path=csv_path,
+                                    encoding=encoding)
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
 

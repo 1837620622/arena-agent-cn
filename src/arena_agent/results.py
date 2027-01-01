@@ -13,6 +13,7 @@ derive it from the printed replication values.
 from collections import Counter
 import csv
 from itertools import chain
+import locale
 import math
 import os
 from pathlib import Path
@@ -80,6 +81,9 @@ RUN_QUERIES = {
 # t(0.975, df) for df = 1..30; beyond that the normal value is close enough
 T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
         2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
+# Report and template text files carry no encoding declaration. Arena on a Chinese Windows writes them in the ANSI code
+# page (GBK), while Linux and macOS read UTF-8 by default, so try UTF-8 first and GB18030 next.
+TEXT_ENCODINGS = ("utf-8", "gb18030")
 
 
 def t975(df):
@@ -87,7 +91,30 @@ def t975(df):
         return float("nan")
     if df <= 30:
         return T975[df - 1]
-    return 1.960 + 2.4 / df  # within 0.002 of the exact value for df > 30
+    # Largest error at df = 31: 2.0374 against the exact 2.0395; below 0.001 for df >= 41
+    return 1.960 + 2.4 / df
+
+
+def decode_text(raw, encoding=None):
+    """Decode bytes of an Arena text report or template reference. Without encoding, use the first of TEXT_ENCODINGS
+    that decodes the bytes without errors, then the system default code page, then UTF-8 with replacement characters.
+    With encoding, that code page is used and undecodable bytes become U+FFFD."""
+    if encoding:
+        try:
+            return raw.decode(encoding, errors="replace")
+        except LookupError:
+            raise ValueError(f"unknown encoding {encoding!r}")
+    for codec in (*TEXT_ENCODINGS, locale.getpreferredencoding(False)):
+        try:
+            return raw.decode(codec)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def read_text(path, encoding=None):
+    with open(path, "rb") as stream:
+        return decode_text(stream.read(), encoding)
 
 
 def summarize(values):
@@ -207,7 +234,7 @@ def drop_empty(res):
             if v.get("n") != 0 and not (v.get("kind") == "tally" and v.get("average") is None)}
 
 
-def read(model_path, since=0, per_replication=False, include_empty=False, *, text_only=False):
+def read(model_path, since=0, per_replication=False, include_empty=False, *, text_only=False, encoding=None):
     model_path = os.fspath(model_path)
     base, extension = os.path.splitext(model_path)
     explicit_report = extension.lower() in (".db", ".out") and not text_only
@@ -240,8 +267,7 @@ def read(model_path, since=0, per_replication=False, include_empty=False, *, tex
                 return {"source": path, "statistics": res if include_empty else drop_empty(res)}
         else:
             try:
-                with open(path, errors="replace") as report:
-                    stats = text_statistics(report.read(), per_replication)
+                stats = text_statistics(read_text(path, encoding), per_replication)
             except OSError:  # Arena may still hold the report: try the next candidate
                 continue
             if stats:
@@ -250,15 +276,13 @@ def read(model_path, since=0, per_replication=False, include_empty=False, *, tex
     return {"source": None, "statistics": {}, "note": "no readable report with statistics for this run"}
 
 
-def report_license(model_path):
+def report_license(model_path, encoding=None):
     """The license line Arena prints in the text report header, e.g. "STUDENT"; None if there is no report."""
     out = os.path.splitext(model_path)[0] + ".out"
     try:
-        with open(out, errors="replace") as f:
-            for _ in range(5):
-                line = f.readline()
-                if "License:" in line:
-                    return line.split("License:", 1)[1].strip() or None
+        for line in read_text(out, encoding).splitlines()[:5]:
+            if "License:" in line:
+                return line.split("License:", 1)[1].strip() or None
     except OSError:
         # 报表锁定时仍要交付本轮仿真状态，许可提示只是辅助信息。
         return None
@@ -431,9 +455,10 @@ def write_csv(path, reports, per_replication=False):
     return {"path": str(out), "rows": count, "mode": "per_replication" if per_replication else "summary"}
 
 
-def last_results(model, per_replication=False, include_empty=False, *, measures=None, csv_path=None):
+def last_results(model, per_replication=False, include_empty=False, *, measures=None, csv_path=None, encoding=None):
     path = os.path.abspath(model)
-    result = {"model": path, **read(path, per_replication=per_replication, include_empty=include_empty)}
+    result = {"model": path, **read(path, per_replication=per_replication, include_empty=include_empty,
+                                    encoding=encoding)}
     result["ok"] = result["source"] is not None
     result["statistics"] = filter_statistics(result["statistics"], measures)
     if csv_path is not None and result["ok"]:

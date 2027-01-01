@@ -13,7 +13,7 @@ Exit codes: 0 success, 1 the result reports an error or ok: false, 2 a bad argum
   arena-agent panels
   arena-agent defs BasicProcess
   arena-agent operands BasicProcess Create
-  arena-agent reference Process [--panel BasicProcess]      # Arena's own operand reference for a module type
+  arena-agent reference Process [--panel BasicProcess] [--encoding CODEC]   # Arena's own operand reference for a module type
   arena-agent inspect model.doe [out.json] [--full]
   arena-agent build  spec.json                  # new model, or extend "base" and save as "save_as"
   arena-agent set    model.doe Module "Operand=Value" ["Operand=Value" ...] [--no-save]
@@ -24,6 +24,7 @@ Exit codes: 0 success, 1 the result reports an error or ok: false, 2 a bad argum
                                 [--per-rep] [--timeout SECONDS]
   arena-agent scenarios model.doe cases.json [--reps N] [--measures S ...] [--timeout SECONDS] [--per-rep] [--csv FILE]
   arena-agent results model.doe|report.out|report.db [--per-rep] [--all] [--measures S ...] [--csv FILE]
+                               [--encoding CODEC]     # CODEC forces the report code page (default: UTF-8, then GB18030)
   arena-agent views model.doe                   # list named views
   arena-agent screenshot model.doe out.png [--view NAME | --region X0 Y0 X1 Y1] [--ppu P] [--tiles N]
   arena-agent animation-frame model.doe out.png --view NAME --time T [--speed S] [--timeout SECONDS]
@@ -69,7 +70,7 @@ def batch_timeout(args):
 
 # How many values each option takes, so the command's own arguments can be found wherever the options sit.
 ONE_VALUE_FLAGS = {"--reps", "--png", "--view", "--ppu", "--tiles", "--speed", "--timeout", "--prefix",
-                   "--client", "--panel", "--csv"}
+                   "--client", "--panel", "--csv", "--encoding"}
 LIST_VALUE_FLAGS = {"--show", "--measures", "--set", "--time"}
 FOUR_VALUE_FLAGS = {"--region"}
 
@@ -151,7 +152,7 @@ ARGUMENTS = {"defs": 1, "operands": 2, "reference": 1, "inspect": 1, "build": 1,
              "animation-frames": 2, "validate": 1}
 USAGE = {"defs": "arena-agent defs BasicProcess",
          "operands": "arena-agent operands BasicProcess Create",
-         "reference": "arena-agent reference Process [--panel BasicProcess]",
+         "reference": "arena-agent reference Process [--panel BasicProcess] [--encoding CODEC]",
          "inspect": "arena-agent inspect model.doe [out.json] [--full]",
          "build": "arena-agent build spec.json",
          "set": "arena-agent set model.doe Module Operand=Value [Operand=Value ...]",
@@ -160,7 +161,7 @@ USAGE = {"defs": "arena-agent defs BasicProcess",
          "check": "arena-agent check model.doe",
          "run": "arena-agent run model.doe [--reps N] [--set Module:Operand=Value ...]",
          "scenarios": "arena-agent scenarios model.doe cases.json [--reps N] [--per-rep] [--csv FILE]",
-         "results": "arena-agent results model.doe|report.out|report.db [--per-rep] [--all] [--csv FILE]",
+         "results": "arena-agent results model.doe|report.out|report.db [--per-rep] [--all] [--csv FILE] [--encoding CODEC]",
          "views": "arena-agent views model.doe",
          "screenshot": "arena-agent screenshot model.doe out.png [--view NAME] [--ppu P] [--tiles N]",
          "animation-frame": "arena-agent animation-frame model.doe out.png --view NAME --time T",
@@ -233,7 +234,8 @@ def dispatch(cmd, args, pos):
     if cmd == "results":
         from .results import last_results
         res = last_results(pos[0], "--per-rep" in args, "--all" in args,
-                           measures=opt_list(args, "--measures"), csv_path=one_option(args, "--csv"))
+                           measures=opt_list(args, "--measures"), csv_path=one_option(args, "--csv"),
+                           encoding=one_option(args, "--encoding"))
         out(res)
         return 0 if res["ok"] else 1
     from . import core
@@ -248,9 +250,12 @@ def dispatch(cmd, args, pos):
     elif cmd == "reference":
         panel = opt_list(args, "--panel")
         try:
-            res = core.template_reference(pos[0], panel[0] if panel else None)
+            res = core.template_reference(pos[0], panel[0] if panel else None, one_option(args, "--encoding"))
         except core.ArenaError as e:
             res = {"error": str(e)}
+        except ValueError as e:  # an unknown codec or a missing --encoding value
+            out({"error": str(e), "usage": USAGE.get(cmd, "")})
+            return 2
         if "text" in res:
             print(res["text"])
             return 0

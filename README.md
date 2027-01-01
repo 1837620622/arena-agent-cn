@@ -140,6 +140,8 @@ arena-agent scenarios bank.doe cases.json --reps 10 --per-rep --csv teller-repli
 - 输入 `bank.doe`：在同名 `.out` 和 `.db` 中选最近更新、可读且有统计的文件（SQLite 的 WAL 更新时间也参与比较，时间相同优先 SQLite）；
 - 输入 `bank.out` 或 `bank.db`：直接读指定文件，适合对照不同阶段留存的报表。
 
+SIMAN 文本报表和 Arena 的模板参考文件都不带编码声明。工具先按 UTF-8 解码，不合法时改用 GB18030，因此中文 Windows 上 Arena 写出的 GBK 报表在 Linux / macOS 上读取也不会乱码；`.db` 由 SQLite 按 UTF-8 读取。遇到其它编码时用 `--encoding`（MCP 的 `encoding`，例如 `cp950`、`shift_jis`）指定代码页，无法解码的字节输出为替换字符；未知编码名报错，退出码 2。
+
 ```powershell
 arena-agent results bank.out --csv bank-summary.csv --measures 'Waiting' 'Utilization'
 arena-agent results bank.out --per-rep --csv bank-replications.csv --measures 'Waiting'
@@ -163,6 +165,7 @@ MCP `get_results` 示例：
 | `include_empty` / `--all` | 保留 SQLite 中无观测值的统计；SIMAN 文本保持原生行 |
 | `replication_ids`、`replications` | 逐次模式下并列返回真实重复编号和值；原始报表中的编号缺口保留，缺值呈现为 `null` |
 | `csv_path` / `--csv` | 输出 UTF-8 BOM CSV；默认每个统计一行，逐次模式每个统计与重复编号一行 |
+| `encoding` / `--encoding` | 指定文本报表的代码页；缺省按 UTF-8、GB18030 依次尝试。`reference` / `template_reference` 也有同名参数 |
 | `csv.path`、`csv.rows`、`csv.mode` | 输出路径、数据行数及模式；统计筛选无结果或逐次数据缺失时会报告写表错误 |
 
 CSV 汇总列包含均值、95% 置信区间半宽、最小值、最大值和重复数，单次 SIMAN 数据还可包含观测次数、输出值或计数；逐次表包含 `replication` 和 `value`。两种表都有统计名称、来源及方案列。同名统计若在 SQLite 中来自不同类别或数据源，会各保留一条并在名称上附加来源。报表写入失败时保留已有 CSV。统计口径和独立、配对比较的前提见[结果读取说明](skills/arena-modeling/references/results.md)。

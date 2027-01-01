@@ -183,8 +183,7 @@ def _read_reserved_words(directory):
     for f in ("Blocks.txt", "Elements.txt"):
         p = os.path.join(directory, f)
         if os.path.exists(p):
-            with open(p, errors="replace") as template:
-                words.update(w.lower() for w in re.findall(r"^Module:\s*(\w+)", template.read(), re.M))
+            words.update(w.lower() for w in re.findall(r"^Module:\s*(\w+)", resultsmod.read_text(p), re.M))
     return words
 
 
@@ -499,9 +498,10 @@ def operands(a, panel, module_type):
                          for i in range(1, ops.Count + 1)]}
 
 
-def template_reference(module_type, panel=None):
+def template_reference(module_type, panel=None, encoding=None):
     """The section of Arena's own template reference (<Panel>.txt in the Arena folder) for one module type: every
-    operand, including the hidden exit/entry points, and the choice labels."""
+    operand, including the hidden exit/entry points, and the choice labels. encoding forces the text code page of
+    the template file (default: UTF-8, then GB18030)."""
     d = arena_dir()
     if not d:
         raise ArenaError("Arena folder not found; set ARENA_DIR")
@@ -510,8 +510,7 @@ def template_reference(module_type, panel=None):
         p = os.path.join(d, f)
         if not os.path.exists(p):
             continue
-        with open(p, errors="replace") as template:
-            txt = template.read()
+        txt = resultsmod.read_text(p, encoding)
         mm = re.search(rf"^Module:\s*{re.escape(module_type)}\s*$(.*?)(?=^Module:|\Z)", txt, re.M | re.S)
         if mm:
             return {"file": p, "module": module_type, "text": ("Module: " + module_type + mm.group(1)).rstrip()}
