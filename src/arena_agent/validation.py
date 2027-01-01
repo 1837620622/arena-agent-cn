@@ -7,15 +7,22 @@ from pathlib import Path
 from . import core
 
 
-def validate(a, model, replications=1, png_path=None, view_name=None, pixels_per_unit=None, *, timeout=None):
+def validate(a, model, replications=1, png_path=None, view_name=None, pixels_per_unit=None, *, timeout=None,
+             width=None, height=None, dpi=None, preset=None):
+    from .snapshot import DEFAULT_DPI, check_dpi, size_options
     if type(replications) is not int or replications < 1:
         raise core.ArenaError("replications must be a positive integer")
-    if png_path is None and (view_name is not None or pixels_per_unit is not None):
+    width, height = size_options(width, height, preset)
+    dpi = DEFAULT_DPI if dpi is None else check_dpi(dpi)
+    if png_path is None and (view_name is not None or pixels_per_unit is not None or width is not None
+                             or height is not None or dpi != DEFAULT_DPI):
         raise core.ArenaError("provide png_path to use export options")
     if png_path is not None and Path(png_path).suffix.lower() != ".png":
         raise core.ArenaError("png_path must end in .png")
     if pixels_per_unit is not None and (not math.isfinite(pixels_per_unit) or pixels_per_unit <= 0):
         raise core.ArenaError("pixels_per_unit must be positive and finite")
+    if pixels_per_unit is not None and (width is not None or height is not None):
+        raise core.ArenaError("give either pixels_per_unit or width/height, not both")
     path = Path(model).resolve()
     if not path.is_file():
         raise core.ArenaError(f"no such model file: {path}")
@@ -48,7 +55,8 @@ def validate(a, model, replications=1, png_path=None, view_name=None, pixels_per
         if run_ok and png_path is not None:
             from .snapshot import snapshot
             try:
-                result["screenshot"] = snapshot(a, str(path), png_path, ppu=pixels_per_unit, view_name=view_name)
+                result["screenshot"] = snapshot(a, str(path), png_path, ppu=pixels_per_unit, view_name=view_name,
+                                                width=width, height=height, dpi=dpi)
             except (core.ArenaError, OSError) as exc:
                 result["screenshot"] = {"error": str(exc)}
                 result["ok"] = False

@@ -14,7 +14,7 @@
 
 1. 保存后从交付目录复开 DOE，核对关键参数、重复行、连接及 `run_setup`。计算或排版修改后复核受影响的参数和分支。必要时对比修改前的 `inspect_model` 读回结果。
 2. 调用 `validate_model` 或 `arena-agent validate`。检查 `check.errors`、`check.dropped_connections`、`check.layout_warnings`。查看 `run.ok`、`run.replications`、`run.end_time`、`run.results_source` 和 `model_file_unchanged`。允许的警告应说明原因。批跑通过后用原生报表核对要求的统计和单位。
-3. 用 `list_named_views` 核对实际名称与范围，再用 `screenshot_model` 导出 `view_name`。也可用 `region` 指定递增的 `[x0, y0, x1, y1]`。需要固定比例时给 `pixels_per_unit`。大图优先拆成可读分区，或适度调高 `max_tiles`。留意导出实际的 `size`、`tiles` 和 `pixels_per_unit`。
+3. 用 `list_named_views` 核对实际名称与范围，再用 `screenshot_model` 导出 `view_name`。也可用 `region` 指定递增的 `[x0, y0, x1, y1]`。需要固定比例时给 `pixels_per_unit`；要指定成品像素尺寸时用 `width` / `height`（CLI `--width` / `--height`）或 `preset: "4k"`（CLI `--4k`，3840×2160），区域按自身纵横比放入该尺寸，受单张 1.2 亿像素、单边 30,000 像素上限和 `max_tiles` 约束，结果以返回的 `size` 为准；尺寸选项与 `pixels_per_unit` 不能同时使用。PNG 写入 `dpi` 元数据（默认 300，CLI `--dpi`）。大图优先拆成可读分区，或适度调高 `max_tiles`。留意导出实际的 `size`、`tiles`、`pixels_per_unit` 和 `dpi`。
 4. 在实际观看尺寸逐张检查标题、文字、数值、单位、图例、线端、边缘和拼接接缝。图太密时同时提供概览及清晰局部。输出到新路径，并确认打开的是本轮文件。
 
 ## 二维动画

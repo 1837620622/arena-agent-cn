@@ -1103,6 +1103,157 @@ def test_mcp_stdio_initialize_handshake():
     assert "tools" in reply["capabilities"]
 
 
+def test_screenshot_size_options_and_4k_preset():
+    from arena_agent import snapshot
+
+    assert snapshot.size_options(preset="4k") == (3840, 2160)
+    assert snapshot.size_options(width=1920) == (1920, None)
+    with pytest.raises(core.ArenaError, match="not combine"):
+        snapshot.size_options(width=1920, preset="4k")
+    with pytest.raises(core.ArenaError, match="available presets: 4k"):
+        snapshot.size_options(preset="8k")
+    for bad in (0, -1, 2.5, "3840", True):
+        with pytest.raises(core.ArenaError, match="positive whole number"):
+            snapshot.size_options(width=bad)
+    assert snapshot.check_dpi(600) == 600
+    for bad in (0, 2401, 300.0, None, False):
+        with pytest.raises(core.ArenaError, match="between 1 and 2400"):
+            snapshot.check_dpi(bad)
+
+
+def test_screenshot_size_ppu_fits_box_and_clamps_to_png_limits():
+    from arena_agent import snapshot
+
+    region = (0, 0, 10000, 5000)
+    assert snapshot.size_ppu(region, 4000, 2000) == pytest.approx(0.4)
+    assert snapshot.size_ppu(region, 4000, 1000) == pytest.approx(0.2)  # the height bound binds
+    assert snapshot.size_ppu(region, None, 1000) == pytest.approx(0.2)
+    assert snapshot.size_ppu(region, 4000) == pytest.approx(0.4)
+    assert snapshot.size_ppu(region) is None
+    # 30000 x 30000 on this region would be 30000 x 15000 = 450 MP: clamped to the 120 MP one-PNG limit
+    ppu = snapshot.size_ppu(region, 30000, 30000)
+    W, H = round(10000 * ppu), round(5000 * ppu)
+    assert W * H <= snapshot.MAX_PIXELS and max(W, H) <= snapshot.MAX_SIDE
+    assert W >= 15400 and H >= 7700 and W / H == pytest.approx(2.0, abs=0.01)
+    # an extremely wide region is limited by the 30,000 px side instead
+    assert snapshot.size_ppu((0, 0, 10_000_000, 10), 50000, 5000) == pytest.approx(snapshot.MAX_SIDE / 10_000_000)
+
+
+def _fake_snapshot_arena(monkeypatch, pane_size):
+    import contextlib
+    from PIL import Image
+    from arena_agent import snapshot
+
+    view = SimpleNamespace(Left=0, Top=0, Right=10000, Bottom=5000)
+    model = SimpleNamespace(Name="m", State=0, ActiveView=view, Activate=lambda: None)
+    app = SimpleNamespace(Visible=False)
+    monkeypatch.setattr(snapshot, "_require_windows", lambda: None)
+    monkeypatch.setattr(snapshot, "open_model", lambda *_: model)
+    monkeypatch.setattr(snapshot, "model_window", lambda *_: (1, 2, 3))
+    monkeypatch.setattr(snapshot, "_export_view", lambda *_: contextlib.nullcontext())
+    monkeypatch.setattr(snapshot, "client_rect", lambda _: (0, 0, *pane_size))
+    monkeypatch.setattr(snapshot, "_zoom_for_tile", lambda view, requested, needed: requested)
+    monkeypatch.setattr(snapshot, "_capture_pane", lambda *_: Image.new("RGB", pane_size, "white"))
+    return snapshot, app
+
+
+def test_snapshot_width_height_writes_png_dpi_and_reports_size(monkeypatch, tmp_path):
+    from PIL import Image
+    snapshot, app = _fake_snapshot_arena(monkeypatch, (1000, 500))
+    out = tmp_path / "flow.png"
+    res = snapshot.snapshot(app, "m.doe", str(out), region=(0, 0, 10000, 5000), width=3840, height=2160, dpi=600)
+    # min(3840/10000, 2160/5000) = 0.384 -> 3840 x 1920, tiled over a 1000 x 500 pane in 5 x 5 tiles
+    assert res["size"] == [3840, 1920] and res["tiles"] == 25
+    assert res["pixels_per_unit"] == pytest.approx(0.384) and res["dpi"] == 600
+    with Image.open(out) as image:
+        assert image.size == (3840, 1920)
+        assert image.info["dpi"] == pytest.approx((600, 600), abs=0.01)
+    res = snapshot.snapshot(app, "m.doe", str(out), region=(0, 0, 10000, 5000), width=1920)
+    assert res["size"] == [1920, 960] and res["dpi"] == 300
+    with Image.open(out) as image:
+        assert image.info["dpi"] == pytest.approx((300, 300), abs=0.01)
+
+
+def test_snapshot_size_target_reduces_for_tile_limit(monkeypatch, tmp_path):
+    snapshot, app = _fake_snapshot_arena(monkeypatch, (400, 200))
+    res = snapshot.snapshot(app, "m.doe", str(tmp_path / "flow.png"), region=(0, 0, 10000, 5000),
+                            width=3840, height=2160, max_tiles=64)
+    assert 64 >= res["tiles"] >= 1
+    assert res["size"][0] < 3840 and res["size"][0] > 1900
+    assert res["size"][0] / res["size"][1] == pytest.approx(2.0, abs=0.01)
+
+
+def test_screenshot_rejects_conflicting_size_options_before_touching_arena():
+    from arena_agent import snapshot
+
+    with pytest.raises(core.ArenaError, match="not both"):
+        snapshot.snapshot(None, "m.doe", "out.png", ppu=0.2, width=3840)
+    with pytest.raises(core.ArenaError, match="between 1 and 2400"):
+        snapshot.snapshot(None, "m.doe", "out.png", dpi=0)
+
+
+def test_screenshot_and_validate_cli_size_flags(monkeypatch, capsys):
+    from arena_agent import snapshot
+
+    monkeypatch.setattr(core, "app", lambda *a, **k: None)
+    calls = []
+
+    def fake_snapshot(*args, **kwargs):
+        calls.append(kwargs)
+        return {"out": args[2], "size": [kwargs["width"], kwargs["height"]], "dpi": kwargs["dpi"]}
+
+    monkeypatch.setattr(snapshot, "snapshot", fake_snapshot)
+    assert cli.main(["screenshot", "m.doe", "out.png", "--4k"]) == 0
+    assert json.loads(capsys.readouterr().out)["size"] == [3840, 2160]
+    assert calls[-1] == {"view_name": None, "width": 3840, "height": 2160, "dpi": 300}
+    assert cli.main(["screenshot", "m.doe", "out.png", "--width", "1920", "--dpi", "600"]) == 0
+    capsys.readouterr()
+    assert calls[-1] == {"view_name": None, "width": 1920, "height": None, "dpi": 600}
+    for bad in (["--4k", "--ppu", "0.2"], ["--4k", "--width", "100"], ["--width", "0"], ["--dpi", "0"],
+                ["--width", "wide"], ["--width"], ["--height", "0"]):
+        assert cli.main(["screenshot", "m.doe", "out.png", *bad]) == 2, bad
+        assert "error" in json.loads(capsys.readouterr().out)
+    seen = {}
+
+    def fake_validate(*args, **kwargs):
+        seen.update(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setattr(validation, "validate", fake_validate)
+    assert cli.main(["validate", "m.doe", "--png", "v.png", "--4k", "--dpi", "600"]) == 0
+    capsys.readouterr()
+    assert seen == {"timeout": None, "width": 3840, "height": 2160, "dpi": 600}
+    assert cli.main(["validate", "m.doe", "--png", "v.png", "--ppu", "0.2", "--height", "1080"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+
+
+def test_validate_passes_size_and_dpi_to_snapshot(tmp_path, monkeypatch):
+    from arena_agent import snapshot
+
+    path = tmp_path / "m.doe"
+    path.write_bytes(b"model")
+    app = SimpleNamespace(Models=SimpleNamespace(Count=0))
+    monkeypatch.setattr(core, "open_model", lambda *_: object())
+    monkeypatch.setattr(core, "info", lambda _: {"version": 1620, "compatibility_mode": "arena16"})
+    monkeypatch.setattr(core, "check", lambda *_: {"ok": True, "errors": [], "layout_warnings": []})
+    monkeypatch.setattr(core, "run", lambda *_, **__: {"ok": True, "replications": 1, "end_time": 1.0,
+                                                        "results_source": "x", "statistics": {"a": 1}, "errors": []})
+    monkeypatch.setattr(core, "end_other_runs", lambda *_, **__: None)
+    seen = {}
+
+    def fake_snapshot(a, model, png, **kwargs):
+        seen.update(kwargs)
+        return {"out": png, "size": [3840, 2160], "dpi": 300}
+
+    monkeypatch.setattr(snapshot, "snapshot", fake_snapshot)
+    res = validation.validate(app, path, 1, tmp_path / "v.png", preset="4k")
+    assert res["ok"] and seen == {"ppu": None, "view_name": None, "width": 3840, "height": 2160, "dpi": 300}
+    with pytest.raises(core.ArenaError, match="provide png_path"):
+        validation.validate(app, path, 1, preset="4k")
+    with pytest.raises(core.ArenaError, match="not both"):
+        validation.validate(app, path, 1, tmp_path / "v.png", pixels_per_unit=0.2, width=800)
+
+
 def test_release_version_is_consistent_across_metadata():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

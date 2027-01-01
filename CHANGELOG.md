@@ -1,6 +1,11 @@
 # Changelog
 
-## [未发布]
+## [0.3.0] - 2027-01-01
+
+### 新增
+
+- **导图目标尺寸与 4K 预设**：`screenshot` 和 `validate --png` 新增 `--width` / `--height`（像素，可只给一个）、`--4k`（即 3840×2160）和 `--dpi`（1–2400，默认 300）；MCP 的 `screenshot_model` / `validate_model` 对应 `width`、`height`、`preset: "4k"`、`dpi`。`snapshot.size_ppu()` 按区域纵横比把区域放入目标宽高，超单张 120,000,000 像素或单边 30,000 像素上限时按上限降低，块数超过 `max_tiles` 时同样降比例；尺寸选项不能与 `--ppu` 同用，`--4k` 不能与 `--width` / `--height` 同用。
+- 导出的 PNG 在 pHYs 块写入 dpi 元数据（`--4k` 与未指定 `--dpi` 时为 300）；返回值新增 `dpi`。离线测试用 mock 的 Arena 导图流程验证 3840×1920 输出与 PNG 600 dpi、单边/总像素上限和块数降档。
 
 ### 修复
 
@@ -15,6 +20,7 @@
 
 - 新增 MCP stdio 握手测试：启动 `python -m arena_agent mcp`，发一条 `initialize`，校验返回的 `protocolVersion`、`serverInfo` 与 `tools` 能力。
 - 新增 GB18030 与 UTF-8 两份中文统计名 `.out` 报表的解析测试、`--encoding` 参数与未知编码退出码测试、许可证行与模板参考 / 保留字文件的中文解码测试。
+- 新增导图尺寸测试：`size_options` / `check_dpi` / `size_ppu` 换算与 120 MP、30,000 px 上限裁剪，mock 导图写出 3840×1920、600 dpi PNG，块数上限降档，CLI `--4k` / `--width` / `--height` / `--dpi` 与冲突参数退出码 2，`validate` 向 `snapshot` 传递尺寸与 dpi。
 
 ## [0.2.12] - 2027-01-01
 

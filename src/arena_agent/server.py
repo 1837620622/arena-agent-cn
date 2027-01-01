@@ -204,15 +204,23 @@ def list_named_views(model: str) -> dict:
 @mcp.tool()
 def screenshot_model(model: str, out_path: str | None = None, region: list[float] | None = None,
                      pixels_per_unit: float | None = None, view_name: str | None = None,
-                     max_tiles: int = 64) -> Any:
+                     max_tiles: int = 64, width: int | None = None, height: int | None = None,
+                     preset: str | None = None, dpi: int = 300) -> Any:
     """Export an Arena PNG by view_name or by region [x0, y0, x1, y1]. Omit both to export the whole flowchart.
     Without pixels_per_unit the export prefers Arena's current zoom. A larger region is tiled up to max_tiles.
-    The scale can be reduced to fit the tile count and image size limits. Set pixels_per_unit to force a scale. For animation,
-    first pause with the target region visible in Arena: the paused snapshot captures one frame without changing the
-    current view."""
-    from .snapshot import snapshot
+    The scale can be reduced to fit the tile count and image size limits. Set pixels_per_unit to force a scale. For a
+    larger print image pass width/height (pixels; the region is fitted inside, keeping its aspect ratio, within the
+    one-PNG limits) or preset="4k" for 3840 x 2160; do not combine them with pixels_per_unit. The PNG carries dpi
+    pHYs metadata (default 300). For animation, first pause with the target region visible in Arena: the paused
+    snapshot captures one frame without changing the current view."""
+    from .snapshot import size_options, snapshot
     out_path = out_path or os.path.splitext(os.path.abspath(model))[0] + "_flowchart.png"
-    res = _guard(snapshot, model, out_path, region, pixels_per_unit, max_tiles, view_name=view_name)
+    try:
+        width, height = size_options(width, height, preset)
+    except core.ArenaError as e:
+        return {"error": str(e)}
+    res = _guard(snapshot, model, out_path, region, pixels_per_unit, max_tiles, view_name=view_name,
+                 width=width, height=height, dpi=dpi)
     if "error" in res:
         return res
     return [json.dumps(res), Image(path=res["out"])]
@@ -248,12 +256,15 @@ def capture_animation_frames(model: str, out_dir: str, view_name: str, simulatio
 @mcp.tool()
 def validate_model(model: str, replications: int = 1, png_path: str | None = None,
                    view_name: str | None = None, pixels_per_unit: float | None = None,
-                   timeout: float | None = None) -> dict:
+                   timeout: float | None = None, width: int | None = None, height: int | None = None,
+                   preset: str | None = None, dpi: int | None = None) -> dict:
     """Check native compilation, layout warnings, batch results, and optionally export a PNG. Verify the DOE file
     stays unchanged. Arena must be visible for PNG export. Native reports are written next to the model.
-    timeout sets the Arena 14 polling limit in seconds for the batch step."""
+    timeout sets the Arena 14 polling limit in seconds for the batch step. For the PNG, width/height or preset="4k"
+    set a target pixel size in place of pixels_per_unit, and dpi sets the PNG pHYs metadata (default 300)."""
     from .validation import validate
-    return _guard(validate, model, replications, png_path, view_name, pixels_per_unit, timeout=timeout)
+    return _guard(validate, model, replications, png_path, view_name, pixels_per_unit, timeout=timeout,
+                  width=width, height=height, dpi=dpi, preset=preset)
 
 
 @mcp.tool()

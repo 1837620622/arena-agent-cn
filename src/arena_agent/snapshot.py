@@ -53,7 +53,48 @@ ES_CONTINUOUS = 0x80000000
 ES_DISPLAY_REQUIRED = 0x00000002
 MAX_PIXELS = 120_000_000  # one PNG: keeps a wrong pixels_per_unit from exhausting memory
 MAX_SIDE = 30_000
+PRESET_4K = (3840, 2160)
+DEFAULT_DPI = 300  # print resolution written into the PNG pHYs chunk
 SHAPE_REACH = 5000  # a text shape further than this from the flow is not part of the exported region
+
+
+def size_options(width=None, height=None, preset=None):
+    """Resolve a requested output size: preset "4k" is 3840 x 2160 pixels and cannot be combined with width or height.
+    Width and height are upper bounds; the screenshot keeps the region's aspect ratio inside them."""
+    if preset is not None:
+        if str(preset).lower() != "4k":
+            raise ArenaError(f"unknown screenshot preset {preset!r}; available presets: 4k")
+        if width is not None or height is not None:
+            raise ArenaError('preset "4k" sets width and height; do not combine it with width or height')
+        width, height = PRESET_4K
+    for label, value in (("width", width), ("height", height)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+            raise ArenaError(f"screenshot {label} must be a positive whole number of pixels")
+    return width, height
+
+
+def size_ppu(region, width=None, height=None):
+    """Pixels per model unit that fits the region inside width x height pixels while keeping its aspect ratio, reduced
+    to the one-PNG limits (MAX_PIXELS total, MAX_SIDE per side). None when no size is requested."""
+    if width is None and height is None:
+        return None
+    X0, Y0, X1, Y1 = region
+    span_x, span_y = max(X1 - X0, 1e-9), max(Y1 - Y0, 1e-9)
+    choices = [limit / span for limit, span in ((width, span_x), (height, span_y)) if limit is not None]
+    ppu = min(min(choices), math.sqrt(MAX_PIXELS / (span_x * span_y)), MAX_SIDE / max(span_x, span_y))
+    for _ in range(16):
+        W, H = max(1, round(span_x * ppu)), max(1, round(span_y * ppu))
+        if W * H <= MAX_PIXELS and max(W, H) <= MAX_SIDE:
+            break
+        # rounding up can push a clamped image one pixel over a limit; shrink just enough to clear it
+        ppu *= min(1.0, math.sqrt(MAX_PIXELS / (W * H)), MAX_SIDE / max(W, H)) * (1 - 1e-9)
+    return ppu
+
+
+def check_dpi(dpi):
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or not 1 <= dpi <= 2400:
+        raise ArenaError("screenshot dpi must be a whole number between 1 and 2400")
+    return dpi
 
 
 def _dpi_aware():
@@ -264,11 +305,19 @@ def _export_view(view, top, child):
             time.sleep(0.2)
 
 
-def snapshot(a, model, out_path, region=None, ppu=None, max_tiles=64, *, view_name=None):
+def snapshot(a, model, out_path, region=None, ppu=None, max_tiles=64, *, view_name=None, width=None, height=None,
+             dpi=DEFAULT_DPI):
     """Write a PNG of the flowchart by named view or rectangle (default: all flowchart modules).
     ppu: screen pixels per model unit. Default: never below Arena's current zoom — a region that fits one pane at
     that scale is one image, a larger one is tiled up to max_tiles, and only a region too big even for that many
-    tiles is exported at a lower resolution."""
+    tiles is exported at a lower resolution.
+    width/height: target pixel size instead of ppu; the region is fitted inside it, keeping its aspect ratio, within
+    the one-PNG limits (MAX_PIXELS total pixels, MAX_SIDE per side) and the tile count. dpi: pHYs resolution written
+    into the PNG (default 300)."""
+    width, height = size_options(width, height)
+    dpi = check_dpi(dpi)
+    if ppu is not None and (width is not None or height is not None):
+        raise ArenaError("give either pixels_per_unit or width/height, not both")
     _require_windows()
     if view_name is not None and region is not None:
         raise ArenaError("choose view_name or region")
@@ -317,14 +366,18 @@ def snapshot(a, model, out_path, region=None, ppu=None, max_tiles=64, *, view_na
     m.Activate()
     v = m.ActiveView
     top, child, pane = model_window(m.Name)
+    size_target = ppu is None and (width is not None or height is not None)
+    if size_target:
+        ppu = size_ppu(region, width, height)
     if state in RUN_FRAME_STATES:
         canvas, region, used_ppu = _capture_run_frame(v, pane, region, ppu)
         tiles = 1
     else:
         with _export_view(v, top, child):
-            canvas, tiles, used_ppu = _capture_tiles(v, pane, region, ppu, max_tiles)
-    canvas.save(out_path)
+            canvas, tiles, used_ppu = _capture_tiles(v, pane, region, ppu, max_tiles, allow_reduce=size_target)
+    canvas.save(out_path, dpi=(dpi, dpi))
     return {"out": out_path, "size": list(canvas.size), "tiles": tiles, "region": list(region),
+            "dpi": dpi,
             "pixels_per_unit": round(used_ppu, 4) if used_ppu else None,
             **({"view_name": view_name} if view_name is not None else {}),
             "capture": "arena_flowchart_window"}
@@ -364,7 +417,7 @@ def _capture_run_frame(view, pane, region, ppu):
     return image, region, image.width / max(x1 - x0, 1e-9)
 
 
-def _capture_tiles(v, pane, region, ppu, max_tiles):
+def _capture_tiles(v, pane, region, ppu, max_tiles, allow_reduce=False):
     X0, Y0, X1, Y1 = region
     pr = client_rect(pane)
     pw, ph = pr[2] - pr[0], pr[3] - pr[1]
@@ -373,7 +426,8 @@ def _capture_tiles(v, pane, region, ppu, max_tiles):
     if ppu is not None and not (math.isfinite(ppu) and ppu > 0):
         raise ArenaError("screenshot pixels per unit must be positive and finite")
     span_x, span_y = max(X1 - X0, 1.0), max(Y1 - Y0, 1.0)
-    auto_scale = ppu is None
+    # 缺省比例和 --width/--height/--4k 目标尺寸允许为了块数和单张上限降低比例，显式 pixels_per_unit 严格照办。
+    auto_scale = ppu is None or allow_reduce
     if ppu is None:
         # 区域能在一整块绘图区内以接近当前缩放的比例显示时用这个比例（正好拼成一块）；否则按当前缩放分块拼接。
         # 缺省比例在块数和内存上限内自适应，显式给的比例则严格照办，超出就报错。

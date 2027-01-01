@@ -86,7 +86,7 @@ arena-agent doctor
 脚本默认从 GitHub 的 `main` 安装。要固定到某个已发布版本，把 `ARENA_AGENT_SOURCE` 设为该版本的 GitHub 源码 ZIP 地址再运行（也支持本地仓库目录，供开发验证）。
 
 ```powershell
-$env:ARENA_AGENT_SOURCE = 'https://github.com/1837620622/arena-agent-cn/archive/refs/tags/v0.2.12.zip'
+$env:ARENA_AGENT_SOURCE = 'https://github.com/1837620622/arena-agent-cn/archive/refs/tags/v0.3.0.zip'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -UpdateOnly
 Remove-Item Env:ARENA_AGENT_SOURCE
 arena-agent --version
@@ -178,9 +178,15 @@ CSV 汇总列包含均值、95% 置信区间半宽、最小值、最大值和重
 arena-agent views existing.doe
 arena-agent screenshot existing.doe upstream.png --view "ARRIVAL_UPSTREAM" --ppu 0.22
 arena-agent screenshot existing.doe overview.png --tiles 96
+arena-agent screenshot existing.doe overview-4k.png --4k
+arena-agent screenshot existing.doe overview-4k.png --width 3840 --height 2160 --dpi 600
 ```
 
 未指定 `--ppu` 时，导图优先按 Arena 当前缩放；区域较大时分块拼接，达到块数或图像尺寸上限时允许降低比例。独立截图的块数上限默认 64。导出后检查返回的 `size`、`tiles` 和 `pixels_per_unit`。工具会恢复绘图视野和分屏设置。
+
+要直接指定成品像素尺寸，用 `--width` / `--height`（可只给一个，MCP 的 `width` / `height`）或 `--4k` 预设（即 3840×2160，MCP 的 `preset: "4k"`，不能与 `--width` / `--height` 同用）。区域按自身纵横比放入给定宽高，不会被拉伸；估算像素超过单张 1.2 亿像素或单边 30,000 像素时按上限降低，块数超过 `--tiles` 时也会降比例，实际尺寸以返回的 `size` 为准。尺寸选项不能与 `--ppu` 同时使用。`validate --png` 接受同样选项。
+
+导出的 PNG 在 pHYs 块写入 dpi 元数据（默认 300，`--dpi` 可设 1–2400），Word / LaTeX 等按它换算打印尺寸；返回的 `dpi` 为实际写入值。
 
 二维动画要先在 DOE 里建好实体图片、站点和路线、队列、状态值及命名视图，实机从零时刻播放，检查初始化表达式、运动方向、排队、状态切换和时钟。建议把动画、主要逻辑和资源回程分成独立的命名视图，图上保留业务标签及单位。
 
@@ -232,7 +238,7 @@ arena-agent run bank.doe --reps 30 --timeout 900
 - **位置**：没写 `x`、`y` 的模块按连接图排布——跟着上游模块向右一列，分支上下居中，长链折行成带。`layout` 可调 `dx`、`dy`、`columns`、`origin`（缺省 2600 x 1800，12 列一带）。自动排布会平移或压缩到 ±28,500 以内（给模块框和标签留余量，Arena 可见画布为 ±32,000），压缩时在 `warnings` 里说明；显式坐标不裁剪、不压缩，超出 ±32,000 时在 `layout_warnings` 里告警。数据模块（资源、变量、队列、实体等）不进流程图，与自动声明的属性、变量、队列、资源和实体类型一起按 6 列网格从 `declare_at` 排开，不会叠成一团，也不夹在流程模块之间。
 - **字号层级**：`shapes` 的 `level` 提供三级：`title`（700 模型单位）、`section`（480，缺省）、`note`（320），`height` 可覆盖；`font`、`angle`、`italic`、`underline`、`bold` 直传 Arena。同一张图只用一种字体（Arial 或 Segoe UI）和一套层级，标题、区域名、注释不混用字号。
 - **命名视图**：`views` 按业务区域保存，给 `modules` 就按真实模块边界加 `margin` 计算，给 `region` 就用给定矩形。导图按视图名导出，分区图与整图能对上同一块区域。
-- **导图比例**取决于 Arena 当前视野、分块上限和图像尺寸上限。缺省区域覆盖流程图模块和附近 5,000 单位内的图形与文字，仅有声明时覆盖数据模块。导图前把 Arena 缩放到所需清晰度，导图后检查返回的 `pixels_per_unit`。缺省比例在块数和单张 1.2 亿像素、边长 30,000 像素的上限内自动降档；显式指定 `pixels_per_unit` 时严格照办，超出上限直接报错。缩小用 LANCZOS，放大用 BICUBIC。
+- **导图比例**取决于 Arena 当前视野、分块上限和图像尺寸上限。缺省区域覆盖流程图模块和附近 5,000 单位内的图形与文字，仅有声明时覆盖数据模块。导图前把 Arena 缩放到所需清晰度，导图后检查返回的 `pixels_per_unit`。缺省比例在块数和单张 1.2 亿像素、边长 30,000 像素的上限内自动降档；`--width` / `--height` / `--4k` 在同样的上限内尽量接近目标像素尺寸；显式指定 `pixels_per_unit` 时严格照办，超出上限直接报错。缩小用 LANCZOS，放大用 BICUBIC。PNG 默认写入 300 dpi 的 pHYs 元数据，用 `--dpi` 修改。
 - **核对**：按最终观看尺寸逐张看 PNG，检查标签、单位、遮挡、边缘和拼接处；区域截面上的跨区连线要能通过相邻视图或整图追踪。原生对话框截短长表达式时，在截图旁补充从模型读回的完整字段。
 
 ## CLI 与 MCP 命令速查
@@ -248,7 +254,7 @@ arena-agent run bank.doe --reps 30 --timeout 900
 | `check` / `validate` | `check_model` / `validate_model` | 原生 Check，或完成检查、批跑和可选 PNG 导出 |
 | `run` / `scenarios` | `run_model` / `run_scenarios` | 单次批跑或一组方案对比，支持逐次重复和统计筛选 |
 | `results` | `get_results` | 离线读取原生报表、选统计、导出 CSV |
-| `views` / `screenshot` | `list_named_views` / `screenshot_model` | 列出命名视图，导出整图或指定分区 |
+| `views` / `screenshot` | `list_named_views` / `screenshot_model` | 列出命名视图，导出整图、分区或 4K 目标尺寸 PNG |
 | `animation-frame` / `animation-frames` | `capture_animation_frame` / `capture_animation_frames` | Arena 14 播放到一个或多个指定时刻并导出 PNG |
 | `close` | `close_models` | 关闭空闲模型，保护未保存编辑 |
 
@@ -280,6 +286,7 @@ arena-agent run bank.doe --reps 30 --timeout 900
 | 找不到报告 | 检查 `source`、时间戳及模型所在目录。指定确切的 `.out` 或 `.db` 可避免复读同名其他报表。Arena 14 批跑从本轮 SIMAN `.out` 读取统计 |
 | CSV 写入或筛选失败 | 检查目标后缀是否为 `.csv`，以及文件是否已在 Excel 中打开。先用 `results` 查看统计名。只有汇总的报表可导出汇总表，逐次表需要原生重复记录 |
 | CC Switch 与工具版本不一致 | 用 `arena-agent --version` 核对后端，检查 CC Switch 的技能来源是否为本仓库 `main`，然后重新连接 MCP 会话 |
+| 导图与 4K 尺寸 | `--width` / `--height` / `--4k` 的换算、120 MP 与单边 30,000 px 上限裁剪、PNG dpi 元数据由离线单测和 mock 的导图流程覆盖；真实分块截图仍需在 Windows + Arena 实机核对返回的 `size`、`tiles` 与画面 |
 | 许可、依赖与版本 | 大模型受本机许可限制。复制 DOE 时保留相对路径依赖和模板。使用当前安装版本重新检查和仿真 |
 
 ## 开发
@@ -292,15 +299,13 @@ uv run pytest -m arena   # 需要 Windows、Arena 和有效许可
 
 `pytest` 默认运行离线测试，依赖 Windows COM 的端到端测试自动跳过。提交[问题](https://github.com/1837620622/arena-agent-cn/issues)时可附 Arena 版本、失败命令、精简模型与 `arena-agent doctor` 的相关输出。
 
-## v0.2.12 主要变化
+## v0.3.0 主要变化
 
-- 跨平台可用：`core`、`worker`、`snapshot` 的 win32/winreg 导入和 `cli.com()` 的 pythoncom 导入在非 Windows 环境自动降级，Linux 上无需 win32 桩即可跑全部离线单测和报表命令；真正调用 Arena COM 时明确提示需要 Windows + Rockwell Arena。
-- SQLite 报表按最新一次运行（`RunOutput.ID`）隔离统计，同一秒内的两次运行不再混读；`clinic.db` 离线读取结果与原生 `.out` 汇总一致。
-- 安装器：Codex 技能装到 `~/.agents/skills/arena-modeling`，`status` 兼容检测旧 `~/.codex/skills/`；新增 Cursor 支持。
-- `.mcp.json` 固定到 `v0.2.12` 源码包；统一画布范围说明（可视 ±32,000，自动排布收 ±28,500，显式坐标不裁剪且超界告警）；`timeout` 仅适用于 Arena 14。
-- `build` 对 `modules`、`declare` 的畸形输入返回结构化错误；新增版本一致性单测。
+- 文本报表与模板参考文件不再按系统默认代码页解码：先 UTF-8，再 GB18030，再系统代码页，最后 UTF-8 替换字符；`results` / `reference` 新增 `--encoding`（MCP `encoding`），未知编码报错并以退出码 2 退出。
+- 导图与验收导出支持目标像素尺寸：`screenshot` / `validate` 新增 `--width`、`--height`、`--4k`（3840×2160）和 `--dpi`，MCP 对应 `width`、`height`、`preset: "4k"`、`dpi`；超出单张 1.2 亿像素或单边 30,000 像素上限时按上限降低，PNG 写入 dpi 元数据（默认 300）。
+- `t975` 近似式注释按实际误差更正；新增 GB18030 / UTF-8 中文报表、`--encoding`、模板参考解码、尺寸换算与 PNG dpi 的离线测试。
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [v0.2.12 版本说明](https://github.com/1837620622/arena-agent-cn/releases/tag/v0.2.12)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [v0.3.0 版本说明](https://github.com/1837620622/arena-agent-cn/releases/tag/v0.3.0)。
 
 ## 来源与许可
 

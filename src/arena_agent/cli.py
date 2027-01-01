@@ -27,9 +27,11 @@ Exit codes: 0 success, 1 the result reports an error or ok: false, 2 a bad argum
                                [--encoding CODEC]     # CODEC forces the report code page (default: UTF-8, then GB18030)
   arena-agent views model.doe                   # list named views
   arena-agent screenshot model.doe out.png [--view NAME | --region X0 Y0 X1 Y1] [--ppu P] [--tiles N]
+                                [--width W | --height H | --4k] [--dpi N]
   arena-agent animation-frame model.doe out.png --view NAME --time T [--speed S] [--timeout SECONDS]
   arena-agent animation-frames model.doe out_dir --view NAME --time T [T ...] [--speed S] [--timeout SECONDS] [--prefix P]
-  arena-agent validate model.doe [--reps N] [--png out.png] [--view NAME] [--ppu P] [--timeout SECONDS]
+  arena-agent validate model.doe [--reps N] [--png out.png] [--view NAME] [--ppu P | --width W --height H | --4k]
+                                [--timeout SECONDS] [--dpi N]
   arena-agent close  [model.doe ...] [--save]
 """
 import json
@@ -70,7 +72,7 @@ def batch_timeout(args):
 
 # How many values each option takes, so the command's own arguments can be found wherever the options sit.
 ONE_VALUE_FLAGS = {"--reps", "--png", "--view", "--ppu", "--tiles", "--speed", "--timeout", "--prefix",
-                   "--client", "--panel", "--csv", "--encoding"}
+                   "--client", "--panel", "--csv", "--encoding", "--width", "--height", "--dpi"}
 LIST_VALUE_FLAGS = {"--show", "--measures", "--set", "--time"}
 FOUR_VALUE_FLAGS = {"--region"}
 
@@ -163,10 +165,10 @@ USAGE = {"defs": "arena-agent defs BasicProcess",
          "scenarios": "arena-agent scenarios model.doe cases.json [--reps N] [--per-rep] [--csv FILE]",
          "results": "arena-agent results model.doe|report.out|report.db [--per-rep] [--all] [--csv FILE] [--encoding CODEC]",
          "views": "arena-agent views model.doe",
-         "screenshot": "arena-agent screenshot model.doe out.png [--view NAME] [--ppu P] [--tiles N]",
+         "screenshot": "arena-agent screenshot model.doe out.png [--view NAME] [--ppu P | --width W --height H | --4k] [--tiles N] [--dpi N]",
          "animation-frame": "arena-agent animation-frame model.doe out.png --view NAME --time T",
          "animation-frames": "arena-agent animation-frames model.doe out_dir --view NAME --time T [T ...]",
-         "validate": "arena-agent validate model.doe [--reps N] [--png out.png]"}
+         "validate": "arena-agent validate model.doe [--reps N] [--png out.png] [--width W --height H | --4k]"}
 
 
 def main(argv=None):
@@ -288,26 +290,30 @@ def dispatch(cmd, args, pos):
     elif cmd == "views":
         res = com(core.list_named_views, pos[0])
     elif cmd == "screenshot":
-        from .snapshot import snapshot
+        from . import snapshot as snap
         try:
             if len(pos) != 2:
                 raise ValueError("use: arena-agent screenshot model.doe out.png [--view NAME | --region X0 Y0 X1 Y1]"
-                                 " [--ppu P] [--tiles N]")
-            if any(flag in args and len(values) != 1
-                   for flag, values in (("--ppu", opt_list(args, "--ppu")), ("--view", opt_list(args, "--view")),
-                                        ("--tiles", opt_list(args, "--tiles")))):
-                raise ValueError("--ppu, --view and --tiles take one value each")
+                                 " [--ppu P | --width W --height H | --4k] [--tiles N] [--dpi N]")
+            flags = ("--ppu", "--view", "--tiles", "--width", "--height", "--dpi")
+            if any(flag in args and len(opt_list(args, flag)) != 1 for flag in flags):
+                raise ValueError("--ppu, --view, --tiles, --width, --height and --dpi take one value each")
             region = [float(x) for x in opt_list(args, "--region")] or None
             if region is not None and len(region) != 4:
                 raise ValueError("--region takes four numbers: X0 Y0 X1 Y1")
-            ppu, view, tiles = (opt_list(args, flag) for flag in ("--ppu", "--view", "--tiles"))
+            ppu, view, tiles, width, height, dpi = (opt_list(args, flag) for flag in flags)
             pixels_per_unit = float(ppu[0]) if ppu else None
             max_tiles = int(tiles[0]) if tiles else 64
-        except ValueError as e:
+            width, height = snap.size_options(int(width[0]) if width else None,
+                                              int(height[0]) if height else None, "4k" if "--4k" in args else None)
+            dpi = snap.check_dpi(int(dpi[0]) if dpi else snap.DEFAULT_DPI)
+            if pixels_per_unit is not None and (width is not None or height is not None):
+                raise ValueError("use either --ppu or --width/--height/--4k, not both")
+        except (ValueError, core.ArenaError) as e:
             out({"error": str(e)})
             return 2
-        res = com(snapshot, pos[0], pos[1], region, pixels_per_unit, max_tiles,
-                  view_name=view[0] if view else None)
+        res = com(snap.snapshot, pos[0], pos[1], region, pixels_per_unit, max_tiles,
+                  view_name=view[0] if view else None, width=width, height=height, dpi=dpi)
     elif cmd == "animation-frame":
         from .snapshot import capture_animation_frame
         view, at, speed, timeout = (opt_list(args, flag) for flag in ("--view", "--time", "--speed", "--timeout"))
@@ -337,22 +343,31 @@ def dispatch(cmd, args, pos):
         res = com(capture_animation_frames, pos[0], pos[1], view[0], values, speed=run_speed, timeout=wait,
                   **({"prefix": prefix[0]} if prefix else {}))
     elif cmd == "validate":
+        from . import snapshot as snap
         from .validation import validate
         reps = opt_list(args, "--reps")
         png = opt_list(args, "--png")
         view = opt_list(args, "--view")
         ppu = opt_list(args, "--ppu")
+        width, height, dpi = (opt_list(args, flag) for flag in ("--width", "--height", "--dpi"))
+        flags = (("--reps", reps), ("--png", png), ("--view", view), ("--ppu", ppu),
+                 ("--width", width), ("--height", height), ("--dpi", dpi))
         try:
-            if len(pos) != 1 or any(flag in args and len(values) != 1
-                                    for flag, values in (("--reps", reps), ("--png", png), ("--view", view), ("--ppu", ppu))):
-                raise ValueError("use: arena-agent validate model.doe [--reps N] [--png out.png] [--view NAME] [--ppu P]")
+            if len(pos) != 1 or any(flag in args and len(values) != 1 for flag, values in flags):
+                raise ValueError("use: arena-agent validate model.doe [--reps N] [--png out.png] [--view NAME]"
+                                 " [--ppu P | --width W --height H | --4k] [--dpi N]")
             replications = int(reps[0]) if reps else 1
             pixels_per_unit = float(ppu[0]) if ppu else None
-        except ValueError as e:
+            width, height = snap.size_options(int(width[0]) if width else None,
+                                              int(height[0]) if height else None, "4k" if "--4k" in args else None)
+            dpi = snap.check_dpi(int(dpi[0])) if dpi else None
+            if pixels_per_unit is not None and (width is not None or height is not None):
+                raise ValueError("use either --ppu or --width/--height/--4k, not both")
+        except (ValueError, core.ArenaError) as e:
             out({"error": str(e)})
             return 2
         res = com(validate, pos[0], replications, png[0] if png else None, view[0] if view else None, pixels_per_unit,
-                  timeout=batch_timeout(args))
+                  timeout=batch_timeout(args), width=width, height=height, dpi=dpi)
         out(res)
         return 0 if res.get("ok") else 1
     elif cmd == "close":
